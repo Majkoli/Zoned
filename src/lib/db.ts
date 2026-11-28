@@ -92,6 +92,8 @@ function initSchema(db: DatabaseSync) {
       author_id TEXT NOT NULL,
       content TEXT NOT NULL,
       image_url TEXT,
+      video_url TEXT DEFAULT NULL,
+      expires_at INTEGER DEFAULT NULL,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -189,6 +191,15 @@ function initSchema(db: DatabaseSync) {
   if (!userCols.some((c) => c.name === 'email')) {
     db.exec('ALTER TABLE users ADD COLUMN email TEXT DEFAULT NULL;');
     db.exec("UPDATE users SET email = LOWER(username) || '@zoned.app' WHERE email IS NULL;");
+  }
+
+  // Ensure video_url and expires_at columns exist on posts table
+  const postCols = db.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>;
+  if (!postCols.some((c) => c.name === 'video_url')) {
+    db.exec('ALTER TABLE posts ADD COLUMN video_url TEXT DEFAULT NULL;');
+  }
+  if (!postCols.some((c) => c.name === 'expires_at')) {
+    db.exec('ALTER TABLE posts ADD COLUMN expires_at INTEGER DEFAULT NULL;');
   }
 }
 

@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   Trash2,
   Image as ImageIcon,
+  Video,
+  Clock,
   Send,
   Lock,
   MessageSquare,
@@ -91,6 +93,8 @@ export interface FeedPost {
   author_id: string;
   content: string;
   image_url: string | null;
+  video_url?: string | null;
+  expires_at?: number | null;
   created_at: number;
   author_username: string;
   author_display_name: string;
@@ -239,6 +243,18 @@ function formatTimeAgo(ts: number) {
   return `${diffDays}d ago`;
 }
 
+function formatExpiresIn(expiresAt?: number | null) {
+  if (!expiresAt) return null;
+  const diffMs = expiresAt - Date.now();
+  if (diffMs <= 0) return 'Expired';
+  const diffMin = Math.ceil(diffMs / 60000);
+  if (diffMin < 60) return `${diffMin}m left`;
+  const diffHr = Math.ceil(diffMin / 60);
+  if (diffHr <= 48) return `${diffHr}h left`;
+  const diffDays = Math.ceil(diffHr / 24);
+  return `${diffDays}d left`;
+}
+
 export default function ZonedClient({ initialState }: { initialState: ZonedState }) {
   const [state, setState] = useState<ZonedState>(initialState);
   const [activePage, setActivePage] = useState<
@@ -252,6 +268,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   // Composer state
   const [postText, setPostText] = useState('');
   const [postImage, setPostImage] = useState<string | null>(null);
+  const [postVideo, setPostVideo] = useState<string | null>(null);
+  const [postDurationOption, setPostDurationOption] = useState<string>('forever');
+  const [customDurationHours, setCustomDurationHours] = useState<string>('48');
   const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() => {
     const firstZone = initialState.zones?.[0]?.id;
     return firstZone ? [firstZone] : [];
@@ -259,6 +278,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Custom / Branched Zone Creation state
   const [showZoneBuilder, setShowZoneBuilder] = useState(false);
@@ -365,6 +385,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     reader.readAsDataURL(file);
   };
 
+  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPostVideo(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const toggleComposerZone = (zoneId: string) => {
     setSelectedPostZones((prev) =>
       prev.includes(zoneId) ? prev.filter((id) => id !== zoneId) : [...prev, zoneId]
@@ -373,11 +405,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!postText.trim() && !postImage) return;
+    if (!postText.trim() && !postImage && !postVideo) return;
     if (selectedPostZones.length === 0) {
       setErrorBanner('Select at least one Zone so your mutuals in that Zone can see this post.');
       return;
     }
+
+    const durationHours =
+      postDurationOption === 'forever'
+        ? null
+        : postDurationOption === 'custom'
+        ? Math.max(1, Number(customDurationHours) || 24)
+        : Number(postDurationOption);
 
     setIsSubmitting(true);
     setErrorBanner(null);
@@ -389,6 +428,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           action: 'create_post',
           content: postText,
           imageUrl: postImage,
+          videoUrl: postVideo,
+          durationHours,
           zoneIds: selectedPostZones,
         }),
       });
@@ -397,6 +438,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         setState(data);
         setPostText('');
         setPostImage(null);
+        setPostVideo(null);
       } else {
         setErrorBanner(data.error || 'Could not publish post');
       }
@@ -932,6 +974,24 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 <span style={{ fontFamily: 'var(--font-mono), monospace' }}>@{post.author_username}</span>
                 <span>·</span>
                 <span>{formatTimeAgo(post.created_at)}</span>
+                {post.expires_at && (
+                  <>
+                    <span>·</span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                        color: 'var(--accent-primary)',
+                        fontWeight: 600,
+                      }}
+                      title="Temporary post"
+                    >
+                      <Clock size={12} />
+                      <span>{formatExpiresIn(post.expires_at)}</span>
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -961,6 +1021,22 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           <div className="post-image-wrap">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={post.image_url} alt="Post attachment" className="post-image" />
+          </div>
+        )}
+
+        {post.video_url && (
+          <div className="post-image-wrap">
+            <video
+              src={post.video_url}
+              controls
+              playsInline
+              style={{
+                width: '100%',
+                maxHeight: '430px',
+                display: 'block',
+                background: '#09090b',
+              }}
+            />
           </div>
         )}
 
@@ -1595,6 +1671,30 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           </button>
                         </div>
                       )}
+
+                      {postVideo && (
+                        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '280px' }}>
+                          <video
+                            src={postVideo}
+                            controls
+                            playsInline
+                            style={{
+                              width: '100%',
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid var(--border-subtle)',
+                              background: '#09090b',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setPostVideo(null)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ position: 'absolute', top: '6px', right: '6px' }}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1627,7 +1727,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   </div>
 
                   <div className="composer-footer">
-                    <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                       <input
                         ref={fileInputRef}
                         type="file"
@@ -1644,12 +1744,90 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         <ImageIcon size={15} />
                         <span>Add Photo</span>
                       </button>
+
+                      <input
+                        ref={videoInputRef}
+                        type="file"
+                        accept="video/*"
+                        onChange={handleVideoUpload}
+                        style={{ display: 'none' }}
+                      />
+                      <button
+                        id="composer-add-video-btn"
+                        type="button"
+                        onClick={() => videoInputRef.current?.click()}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <Video size={15} />
+                        <span>Add Video</span>
+                      </button>
+
+                      {/* Post Duration / Expiration Selector */}
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          padding: '0.28rem 0.6rem',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-elevated)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                        }}
+                        title="Choose how long this post stays up"
+                      >
+                        <Clock size={14} color="var(--accent-primary)" />
+                        <select
+                          id="composer-duration-select"
+                          value={postDurationOption}
+                          onChange={(e) => setPostDurationOption(e.target.value)}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            color: 'var(--text-primary)',
+                            cursor: 'pointer',
+                            outline: 'none',
+                          }}
+                        >
+                          <option value="forever">Keep Forever</option>
+                          <option value="24">24 Hours</option>
+                          <option value="1">1 Hour</option>
+                          <option value="6">6 Hours</option>
+                          <option value="168">7 Days</option>
+                          <option value="custom">Custom...</option>
+                        </select>
+                        {postDurationOption === 'custom' && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                            <input
+                              type="number"
+                              min="1"
+                              max="8760"
+                              value={customDurationHours}
+                              onChange={(e) => setCustomDurationHours(e.target.value)}
+                              style={{
+                                width: '48px',
+                                padding: '0.1rem 0.3rem',
+                                borderRadius: '6px',
+                                border: '1px solid var(--border-strong)',
+                                background: '#ffffff',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                              }}
+                            />
+                            <span>hrs</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <button
                       id="composer-publish-btn"
                       type="submit"
-                      disabled={isSubmitting || (!postText.trim() && !postImage)}
+                      disabled={isSubmitting || (!postText.trim() && !postImage && !postVideo)}
                       className="btn btn-primary"
                     >
                       <Send size={15} />

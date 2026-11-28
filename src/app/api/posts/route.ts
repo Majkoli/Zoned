@@ -17,9 +17,18 @@ export async function POST(request: NextRequest) {
     if (action === 'create_post') {
       const content = String(body.content || '').trim();
       const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+      const videoUrl = body.videoUrl ? String(body.videoUrl) : null;
+      const durationHours =
+        body.durationHours !== undefined && body.durationHours !== null && body.durationHours !== ''
+          ? Number(body.durationHours)
+          : null;
+      const expiresAt =
+        durationHours && !Number.isNaN(durationHours) && durationHours > 0
+          ? Math.round(now + durationHours * 3600 * 1000)
+          : null;
       const zoneIds: string[] = Array.isArray(body.zoneIds) ? body.zoneIds.map(String) : [];
 
-      if (!content && !imageUrl) {
+      if (!content && !imageUrl && !videoUrl) {
         return NextResponse.json({ error: 'Post cannot be empty.' }, { status: 400 });
       }
 
@@ -43,9 +52,9 @@ export async function POST(request: NextRequest) {
 
       const postId = `post_${user.id}_${now.toString(36)}`;
       db.prepare(
-        `INSERT INTO posts (id, author_id, content, image_url, created_at)
-         VALUES (?, ?, ?, ?, ?)`
-      ).run(postId, user.id, content, imageUrl, now);
+        `INSERT INTO posts (id, author_id, content, image_url, video_url, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(postId, user.id, content, imageUrl, videoUrl, expiresAt, now);
 
       const insertPostZone = db.prepare(
         `INSERT INTO post_zones (post_id, zone_id) VALUES (?, ?)`

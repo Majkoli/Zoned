@@ -220,6 +220,7 @@ export function getFullStateForUser(userId: string) {
       return a.display_name.localeCompare(b.display_name);
     });
 
+  const nowTs = Date.now();
   const rawPosts = db
     .prepare(
       `SELECT DISTINCT
@@ -227,35 +228,42 @@ export function getFullStateForUser(userId: string) {
          p.author_id,
          p.content,
          p.image_url,
+         p.video_url,
+         p.expires_at,
          p.created_at,
          u.username as author_username,
          u.display_name as author_display_name,
          u.avatar_color as author_avatar_color
        FROM posts p
        JOIN users u ON u.id = p.author_id
-       WHERE p.author_id = ?
-          OR (
-            EXISTS (
-              SELECT 1 FROM follows f1
-              WHERE f1.follower_id = ? AND f1.following_id = p.author_id
-            )
-            AND EXISTS (
-              SELECT 1 FROM follows f2
-              WHERE f2.follower_id = p.author_id AND f2.following_id = ?
-            )
-            AND EXISTS (
-              SELECT 1 FROM post_zones pz
-              JOIN zone_members zm ON zm.zone_id = pz.zone_id
-              WHERE pz.post_id = p.id AND zm.member_user_id = ?
-            )
-          )
+       WHERE (p.expires_at IS NULL OR p.expires_at > ?)
+         AND (
+           p.author_id = ?
+           OR (
+             EXISTS (
+               SELECT 1 FROM follows f1
+               WHERE f1.follower_id = ? AND f1.following_id = p.author_id
+             )
+             AND EXISTS (
+               SELECT 1 FROM follows f2
+               WHERE f2.follower_id = p.author_id AND f2.following_id = ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM post_zones pz
+               JOIN zone_members zm ON zm.zone_id = pz.zone_id
+               WHERE pz.post_id = p.id AND zm.member_user_id = ?
+             )
+           )
+         )
        ORDER BY p.created_at DESC`
     )
-    .all(userId, userId, userId, userId) as Array<{
+    .all(nowTs, userId, userId, userId, userId) as Array<{
     id: string;
     author_id: string;
     content: string;
     image_url: string | null;
+    video_url: string | null;
+    expires_at: number | null;
     created_at: number;
     author_username: string;
     author_display_name: string;
