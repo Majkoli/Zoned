@@ -645,7 +645,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 fontSize: '1.85rem',
                 fontWeight: 700,
                 lineHeight: 1.25,
-                color: 'var(--text-primary)',
+                color: 'var(--text-secondary)',
               }}
             >
               Your people. Your zones. Zero noise.
