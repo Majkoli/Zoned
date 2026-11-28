@@ -751,7 +751,11 @@ function ensureMajkoliUserSeed(db: DatabaseSync) {
     .get('majkoli') as { id: string } | undefined;
 
   if (existing) {
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(pw123, existing.id);
+    db.prepare('UPDATE users SET password_hash = ?, last_seen_post_at = MAX(last_seen_post_at, ?) WHERE id = ?').run(
+      pw123,
+      now,
+      existing.id
+    );
     return;
   }
 
@@ -767,7 +771,7 @@ function ensureMajkoliUserSeed(db: DatabaseSync) {
     'Keeping friends, family & work in their own lanes.',
     '#D95D39',
     pw123,
-    now - 1000 * 60 * 50,
+    now,
     now - 1000 * 60 * 60 * 24
   );
 

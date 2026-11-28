@@ -260,7 +260,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-primary);
+  background: #ef4444;
 }
 
 .nav-icon-badge {
@@ -271,7 +271,7 @@ body {
   height: 18px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: var(--accent-primary);
+  background: #ef4444;
   color: #fff;
   font-size: 0.68rem;
   font-weight: 700;

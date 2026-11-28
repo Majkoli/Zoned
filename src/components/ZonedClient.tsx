@@ -905,8 +905,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const activeZonePalette =
     activePage === 'home' && activeZoneObj ? getZonePalette(activeZoneObj.color) : null;
 
-  const unreadPosts = filteredPosts.filter((p) => p.created_at > currentUser.last_seen_post_at);
-  const earlierPosts = filteredPosts.filter((p) => p.created_at <= currentUser.last_seen_post_at);
+  const unreadPosts = filteredPosts.filter(
+    (p) => p.author_id !== currentUser.id && p.created_at > currentUser.last_seen_post_at
+  );
+  const earlierPosts = filteredPosts.filter(
+    (p) => p.author_id === currentUser.id || p.created_at <= currentUser.last_seen_post_at
+  );
+  const hasNewInFeed = allPosts.some(
+    (p) => p.author_id !== currentUser.id && p.created_at > currentUser.last_seen_post_at
+  );
 
   const activeThread =
     chatThreads.find((t) => t.id === selectedThreadId) || chatThreads[0] || null;
@@ -1488,12 +1495,17 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             <button
               id="nav-home-btn"
               type="button"
-              onClick={() => setActivePage('home')}
+              onClick={() => {
+                setActivePage('home');
+                if (hasNewInFeed) {
+                  handleMarkCaughtUp();
+                }
+              }}
               className={`nav-btn ${activePage === 'home' ? 'active' : ''}`}
             >
               <span className="nav-icon-wrap">
                 <Home size={24} strokeWidth={activePage === 'home' ? 2.5 : 2} />
-                {unreadPosts.length > 0 && <span className="nav-icon-dot" />}
+                {hasNewInFeed && <span className="nav-icon-dot" />}
               </span>
               <span>Home</span>
             </button>

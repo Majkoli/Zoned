@@ -63,6 +63,11 @@ export async function POST(request: NextRequest) {
         insertPostZone.run(postId, zId);
       }
 
+      db.prepare('UPDATE users SET last_seen_post_at = MAX(last_seen_post_at, ?) WHERE id = ?').run(
+        now,
+        user.id
+      );
+
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
