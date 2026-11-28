@@ -1,0 +1,522 @@
+import { cookies } from 'next/headers';
+import { getDb, createDefaultZonesForUser, hashPassword } from './db';
+
+export const SESSION_COOKIE = 'zoned_user_id';
+
+export interface UserRecord {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_color: string;
+  last_seen_post_at: number;
+  created_at: number;
+}
+
+export async function getCurrentUser(): Promise<UserRecord | null> {
+  const db = getDb();
+  const cookieStore = await cookies();
+  const userIdCookie = cookieStore.get(SESSION_COOKIE)?.value;
+
+  if (userIdCookie === 'logged_out') {
+    return null;
+  }
+
+  if (userIdCookie) {
+    const user = db
+      .prepare(
+        'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+      )
+      .get(userIdCookie) as UserRecord | undefined;
+    if (user) return user;
+  }
+
+  const defaultUser = db
+    .prepare(
+      'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+    )
+    .get('u_alex') as UserRecord | undefined;
+
+  return defaultUser ?? null;
+}
+
+export function getFullStateForUser(userId: string) {
+  const db = getDb();
+
+  const currentUser = db
+    .prepare(
+      'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+    )
+    .get(userId) as UserRecord | undefined;
+
+  if (!currentUser) {
+    throw new Error('User not found');
+  }
+
+  const allAccounts = db
+    .prepare(
+      'SELECT id, username, display_name, bio, avatar_color FROM users ORDER BY created_at ASC'
+    )
+    .all() as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+  }>;
+
+  const zones = db
+    .prepare(
+      'SELECT id, owner_id, name, slug, color, description, parent_zone_id, created_at FROM zones WHERE owner_id = ? ORDER BY created_at ASC'
+    )
+    .all(userId) as Array<{
+    id: string;
+    owner_id: string;
+    name: string;
+    slug: string;
+    color: string;
+    description: string;
+    parent_zone_id: string | null;
+    created_at: number;
+  }>;
+
+  const zoneMemberRows = db
+    .prepare(
+      `SELECT zm.zone_id, zm.member_user_id
+       FROM zone_members zm
+       JOIN zones z ON z.id = zm.zone_id
+       WHERE z.owner_id = ?`
+    )
+    .all(userId) as Array<{ zone_id: string; member_user_id: string }>;
+
+  const mutualRows = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color, f1.created_at as connected_at
+       FROM users u
+       JOIN follows f1 ON f1.following_id = u.id AND f1.follower_id = ?
+       JOIN follows f2 ON f2.follower_id = u.id AND f2.following_id = ?
+       WHERE u.id != ?
+       ORDER BY u.display_name ASC`
+    )
+    .all(userId, userId, userId) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+    connected_at: number;
+  }>;
+
+  const mutuals = mutualRows.map((m) => {
+    const memberZones = zoneMemberRows
+      .filter((zm) => zm.member_user_id === m.id)
+      .map((zm) => zm.zone_id);
+    return {
+      ...m,
+      zoneIds: memberZones,
+    };
+  });
+
+  const incomingRequests = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color, f.created_at as requested_at
+       FROM users u
+       JOIN follows f ON f.follower_id = u.id AND f.following_id = ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM follows f_back
+         WHERE f_back.follower_id = ? AND f_back.following_id = u.id
+       )
+       ORDER BY f.created_at DESC`
+    )
+    .all(userId, userId) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+    requested_at: number;
+  }>;
+
+  const outgoingRequests = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color, f.created_at as requested_at
+       FROM users u
+       JOIN follows f ON f.following_id = u.id AND f.follower_id = ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM follows f_back
+         WHERE f_back.follower_id = u.id AND f_back.following_id = ?
+       )
+       ORDER BY f.created_at DESC`
+    )
+    .all(userId, userId) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+    requested_at: number;
+  }>;
+
+  // Discoverable users for Search: sorted by number of mutual friends with userId DESC
+  const rawOtherUsers = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color
+       FROM users u
+       WHERE u.id != ?
+         AND NOT EXISTS (
+           SELECT 1 FROM follows f1
+           JOIN follows f2 ON f2.follower_id = u.id AND f2.following_id = ?
+           WHERE f1.follower_id = ? AND f1.following_id = u.id
+         )
+       ORDER BY u.display_name ASC`
+    )
+    .all(userId, userId, userId) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+  }>;
+
+  const myMutualIds = new Set(mutualRows.map((m) => m.id));
+  const outgoingSet = new Set(outgoingRequests.map((r) => r.id));
+  const incomingSet = new Set(incomingRequests.map((r) => r.id));
+
+  const otherUsers = rawOtherUsers
+    .map((candidate) => {
+      // Find all users who are mutuals with candidate AND also mutuals with currentUser
+      const candidateMutualRows = db
+        .prepare(
+          `SELECT u.id, u.username, u.display_name
+           FROM users u
+           JOIN follows f1 ON f1.following_id = u.id AND f1.follower_id = ?
+           JOIN follows f2 ON f2.follower_id = u.id AND f2.following_id = ?
+           WHERE u.id != ?`
+        )
+        .all(candidate.id, candidate.id, candidate.id) as Array<{
+        id: string;
+        username: string;
+        display_name: string;
+      }>;
+
+      const sharedMutuals = candidateMutualRows.filter((cm) => myMutualIds.has(cm.id));
+      const status: 'none' | 'outgoing' | 'incoming' = outgoingSet.has(candidate.id)
+        ? 'outgoing'
+        : incomingSet.has(candidate.id)
+        ? 'incoming'
+        : 'none';
+
+      return {
+        ...candidate,
+        mutualFriendsCount: sharedMutuals.length,
+        mutualFriendNames: sharedMutuals.map((sm) => sm.display_name),
+        connectionStatus: status,
+      };
+    })
+    .sort((a, b) => {
+      if (b.mutualFriendsCount !== a.mutualFriendsCount) {
+        return b.mutualFriendsCount - a.mutualFriendsCount;
+      }
+      return a.display_name.localeCompare(b.display_name);
+    });
+
+  const rawPosts = db
+    .prepare(
+      `SELECT DISTINCT
+         p.id,
+         p.author_id,
+         p.content,
+         p.image_url,
+         p.created_at,
+         u.username as author_username,
+         u.display_name as author_display_name,
+         u.avatar_color as author_avatar_color
+       FROM posts p
+       JOIN users u ON u.id = p.author_id
+       WHERE p.author_id = ?
+          OR (
+            EXISTS (
+              SELECT 1 FROM follows f1
+              WHERE f1.follower_id = ? AND f1.following_id = p.author_id
+            )
+            AND EXISTS (
+              SELECT 1 FROM follows f2
+              WHERE f2.follower_id = p.author_id AND f2.following_id = ?
+            )
+            AND EXISTS (
+              SELECT 1 FROM post_zones pz
+              JOIN zone_members zm ON zm.zone_id = pz.zone_id
+              WHERE pz.post_id = p.id AND zm.member_user_id = ?
+            )
+          )
+       ORDER BY p.created_at DESC`
+    )
+    .all(userId, userId, userId, userId) as Array<{
+    id: string;
+    author_id: string;
+    content: string;
+    image_url: string | null;
+    created_at: number;
+    author_username: string;
+    author_display_name: string;
+    author_avatar_color: string;
+  }>;
+
+  const posts = rawPosts.map((post) => {
+    const isOwnPost = post.author_id === userId;
+
+    let authorTargetZones: Array<{ id: string; name: string; color: string }> = [];
+    if (isOwnPost) {
+      authorTargetZones = db
+        .prepare(
+          `SELECT z.id, z.name, z.color
+           FROM post_zones pz
+           JOIN zones z ON z.id = pz.zone_id
+           WHERE pz.post_id = ?`
+        )
+        .all(post.id) as Array<{ id: string; name: string; color: string }>;
+    }
+
+    const viewerZonesForAuthor = isOwnPost
+      ? authorTargetZones.map((z) => z.id)
+      : zoneMemberRows
+          .filter((zm) => zm.member_user_id === post.author_id)
+          .map((zm) => zm.zone_id);
+
+    const viewerZoneBadges = zones
+      .filter((z) => viewerZonesForAuthor.includes(z.id))
+      .map((z) => ({ id: z.id, name: z.name, color: z.color }));
+
+    const reactions = db
+      .prepare(
+        `SELECT pr.emoji, pr.user_id, u.display_name, u.username
+         FROM post_reactions pr
+         JOIN users u ON u.id = pr.user_id
+         WHERE pr.post_id = ?
+         ORDER BY pr.created_at ASC`
+      )
+      .all(post.id) as Array<{
+      emoji: string;
+      user_id: string;
+      display_name: string;
+      username: string;
+    }>;
+
+    const comments = db
+      .prepare(
+        `SELECT pc.id, pc.author_id, pc.content, pc.created_at, u.username as author_username, u.display_name as author_display_name, u.avatar_color as author_avatar_color
+         FROM post_comments pc
+         JOIN users u ON u.id = pc.author_id
+         WHERE pc.post_id = ?
+         ORDER BY pc.created_at ASC`
+      )
+      .all(post.id) as Array<{
+      id: string;
+      author_id: string;
+      content: string;
+      created_at: number;
+      author_username: string;
+      author_display_name: string;
+      author_avatar_color: string;
+    }>;
+
+    return {
+      ...post,
+      isOwnPost,
+      authorTargetZones,
+      viewerZoneIds: viewerZonesForAuthor,
+      viewerZoneBadges,
+      reactions,
+      comments,
+    };
+  });
+
+  // Load Chat Threads for currentUser
+  const threadRows = db
+    .prepare(
+      `SELECT ct.id, ct.name, ct.is_group, ct.avatar_color, ct.created_at
+       FROM chat_threads ct
+       JOIN chat_participants cp ON cp.thread_id = ct.id
+       WHERE cp.user_id = ?
+       ORDER BY ct.is_group DESC, ct.created_at DESC`
+    )
+    .all(userId) as Array<{
+    id: string;
+    name: string;
+    is_group: number;
+    avatar_color: string;
+    created_at: number;
+  }>;
+
+  const chatThreads = threadRows.map((thread) => {
+    const participants = db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, u.avatar_color
+         FROM chat_participants cp
+         JOIN users u ON u.id = cp.user_id
+         WHERE cp.thread_id = ?`
+      )
+      .all(thread.id) as Array<{
+      id: string;
+      username: string;
+      display_name: string;
+      avatar_color: string;
+    }>;
+
+    const messages = db
+      .prepare(
+        `SELECT cm.id, cm.thread_id, cm.sender_id, cm.content, cm.created_at,
+                u.username as sender_username, u.display_name as sender_display_name, u.avatar_color as sender_avatar_color
+         FROM chat_messages cm
+         JOIN users u ON u.id = cm.sender_id
+         WHERE cm.thread_id = ?
+         ORDER BY cm.created_at ASC`
+      )
+      .all(thread.id) as Array<{
+      id: string;
+      thread_id: string;
+      sender_id: string;
+      content: string;
+      created_at: number;
+      sender_username: string;
+      sender_display_name: string;
+      sender_avatar_color: string;
+    }>;
+
+    // For direct chats (is_group == 0), display the other participant's name & color
+    const otherPerson =
+      thread.is_group === 0
+        ? participants.find((p) => p.id !== userId) || participants[0]
+        : null;
+
+    return {
+      id: thread.id,
+      name: otherPerson ? otherPerson.display_name : thread.name,
+      handle: otherPerson ? `@${otherPerson.username}` : `${participants.length} members`,
+      isGroup: thread.is_group === 1,
+      avatarColor: otherPerson ? otherPerson.avatar_color : thread.avatar_color,
+      participants,
+      messages,
+    };
+  });
+
+  // Load Planned Zone Events visible to currentUser (same strict mutual + Zone membership check as posts)
+  const rawEvents = db
+    .prepare(
+      `SELECT DISTINCT
+         e.id,
+         e.creator_id,
+         e.title,
+         e.event_date,
+         e.location,
+         e.created_at,
+         u.username as creator_username,
+         u.display_name as creator_display_name,
+         u.avatar_color as creator_avatar_color
+       FROM zone_events e
+       JOIN users u ON u.id = e.creator_id
+       WHERE e.creator_id = ?
+          OR (
+            EXISTS (
+              SELECT 1 FROM follows f1
+              WHERE f1.follower_id = ? AND f1.following_id = e.creator_id
+            )
+            AND EXISTS (
+              SELECT 1 FROM follows f2
+              WHERE f2.follower_id = e.creator_id AND f2.following_id = ?
+            )
+            AND EXISTS (
+              SELECT 1 FROM zone_event_zones ez
+              JOIN zone_members zm ON zm.zone_id = ez.zone_id
+              WHERE ez.event_id = e.id AND zm.member_user_id = ?
+            )
+          )
+       ORDER BY e.created_at ASC`
+    )
+    .all(userId, userId, userId, userId) as Array<{
+    id: string;
+    creator_id: string;
+    title: string;
+    event_date: string;
+    location: string;
+    created_at: number;
+    creator_username: string;
+    creator_display_name: string;
+    creator_avatar_color: string;
+  }>;
+
+  const events = rawEvents.map((ev) => {
+    const isOwnEvent = ev.creator_id === userId;
+
+    let creatorTargetZones: Array<{ id: string; name: string; color: string }> = [];
+    if (isOwnEvent) {
+      creatorTargetZones = db
+        .prepare(
+          `SELECT z.id, z.name, z.color
+           FROM zone_event_zones ez
+           JOIN zones z ON z.id = ez.zone_id
+           WHERE ez.event_id = ?`
+        )
+        .all(ev.id) as Array<{ id: string; name: string; color: string }>;
+    }
+
+    const viewerZonesForEvent = isOwnEvent
+      ? creatorTargetZones.map((z) => z.id)
+      : zoneMemberRows
+          .filter((zm) => zm.member_user_id === ev.creator_id)
+          .map((zm) => zm.zone_id);
+
+    const viewerZoneBadges = zones
+      .filter((z) => viewerZonesForEvent.includes(z.id))
+      .map((z) => ({ id: z.id, name: z.name, color: z.color }));
+
+    const rsvps = db
+      .prepare(
+        `SELECT r.user_id, u.username, u.display_name
+         FROM zone_event_rsvps r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = ?
+         ORDER BY r.created_at ASC`
+      )
+      .all(ev.id) as Array<{ user_id: string; username: string; display_name: string }>;
+
+    return {
+      ...ev,
+      isOwnEvent,
+      viewerZoneIds: viewerZonesForEvent,
+      viewerZoneBadges,
+      rsvps,
+    };
+  });
+
+  const totalPostsInSystem = (
+    db.prepare('SELECT COUNT(*) as c FROM posts').get() as { c: number }
+  ).c;
+
+  const zonesWithCounts = zones.map((z) => ({
+    ...z,
+    memberIds: zoneMemberRows
+      .filter((zm) => zm.zone_id === z.id)
+      .map((zm) => zm.member_user_id),
+  }));
+
+  return {
+    currentUser,
+    allAccounts,
+    zones: zonesWithCounts,
+    mutuals,
+    incomingRequests,
+    outgoingRequests,
+    otherUsers,
+    posts,
+    events,
+    chatThreads,
+    stats: {
+      visiblePostsCount: posts.length,
+      hiddenByZoneOrMutualCount: Math.max(0, totalPostsInSystem - posts.length),
+      totalPostsInSystem,
+    },
+  };
+}
+
+export { createDefaultZonesForUser, hashPassword };

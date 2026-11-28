@@ -1,0 +1,2350 @@
+'use client';
+
+import React, { useState, useRef } from 'react';
+import {
+  Home,
+  Search,
+  MessageCircle,
+  Bell,
+  User,
+  Check,
+  CheckCircle2,
+  Trash2,
+  Image as ImageIcon,
+  Send,
+  Lock,
+  MessageSquare,
+  Plus,
+  GitBranch,
+  UserPlus,
+  Settings,
+  Calendar,
+  MapPin,
+  LogOut,
+  X,
+} from 'lucide-react';
+
+export interface AccountSummary {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_color: string;
+}
+
+export interface SearchCandidate extends AccountSummary {
+  mutualFriendsCount: number;
+  mutualFriendNames: string[];
+  connectionStatus: 'none' | 'outgoing' | 'incoming';
+}
+
+export interface ZoneItem {
+  id: string;
+  owner_id: string;
+  name: string;
+  slug: string;
+  color: string;
+  description: string;
+  parent_zone_id: string | null;
+  created_at: number;
+  memberIds: string[];
+}
+
+export interface MutualUser {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_color: string;
+  connected_at: number;
+  zoneIds: string[];
+}
+
+export interface FollowRequestUser {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_color: string;
+  requested_at: number;
+}
+
+export interface PostComment {
+  id: string;
+  author_id: string;
+  content: string;
+  created_at: number;
+  author_username: string;
+  author_display_name: string;
+  author_avatar_color: string;
+}
+
+export interface PostReaction {
+  emoji: string;
+  user_id: string;
+  display_name: string;
+  username: string;
+}
+
+export interface FeedPost {
+  id: string;
+  author_id: string;
+  content: string;
+  image_url: string | null;
+  created_at: number;
+  author_username: string;
+  author_display_name: string;
+  author_avatar_color: string;
+  isOwnPost: boolean;
+  authorTargetZones: Array<{ id: string; name: string; color: string }>;
+  viewerZoneIds: string[];
+  viewerZoneBadges: Array<{ id: string; name: string; color: string }>;
+  reactions: PostReaction[];
+  comments: PostComment[];
+}
+
+export interface ChatMessageItem {
+  id: string;
+  thread_id: string;
+  sender_id: string;
+  content: string;
+  created_at: number;
+  sender_username: string;
+  sender_display_name: string;
+  sender_avatar_color: string;
+}
+
+export interface ChatThreadItem {
+  id: string;
+  name: string;
+  handle: string;
+  isGroup: boolean;
+  avatarColor: string;
+  participants: Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    avatar_color: string;
+  }>;
+  messages: ChatMessageItem[];
+}
+
+export interface ZoneEventItem {
+  id: string;
+  creator_id: string;
+  title: string;
+  event_date: string;
+  location: string;
+  created_at: number;
+  creator_username: string;
+  creator_display_name: string;
+  creator_avatar_color: string;
+  isOwnEvent: boolean;
+  viewerZoneIds: string[];
+  viewerZoneBadges: Array<{ id: string; name: string; color: string }>;
+  rsvps: Array<{ user_id: string; username: string; display_name: string }>;
+}
+
+export interface ZonedState {
+  currentUser: {
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+    last_seen_post_at: number;
+    created_at: number;
+  } | null;
+  allAccounts: AccountSummary[];
+  zones?: ZoneItem[];
+  mutuals?: MutualUser[];
+  incomingRequests?: FollowRequestUser[];
+  outgoingRequests?: FollowRequestUser[];
+  otherUsers?: SearchCandidate[];
+  posts?: FeedPost[];
+  events?: ZoneEventItem[];
+  chatThreads?: ChatThreadItem[];
+  stats?: {
+    visiblePostsCount: number;
+    hiddenByZoneOrMutualCount: number;
+    totalPostsInSystem: number;
+  };
+}
+
+function getInitials(name: string) {
+  return name
+    .replace(/\(.*?\)/g, '')
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+function formatTimeAgo(ts: number) {
+  const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}
+
+export default function ZonedClient({ initialState }: { initialState: ZonedState }) {
+  const [state, setState] = useState<ZonedState>(initialState);
+  const [activePage, setActivePage] = useState<
+    'home' | 'search' | 'chat' | 'notifications' | 'profile'
+  >('home');
+  const [selectedZoneFilter, setSelectedZoneFilter] = useState<string>('all');
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Composer state
+  const [postText, setPostText] = useState('');
+  const [postImage, setPostImage] = useState<string | null>(null);
+  const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() => {
+    const firstZone = initialState.zones?.[0]?.id;
+    return firstZone ? [firstZone] : [];
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Custom / Branched Zone Creation state
+  const [showZoneBuilder, setShowZoneBuilder] = useState(false);
+  const [newZoneName, setNewZoneName] = useState('');
+  const [newZoneParentId, setNewZoneParentId] = useState<string>('');
+  const [newZoneColor, setNewZoneColor] = useState('amber');
+  const [expandedZoneId, setExpandedZoneId] = useState<string | null>(null);
+
+  // Planned Zone Events state
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [eventLocation, setEventLocation] = useState('');
+  const [selectedEventZones, setSelectedEventZones] = useState<string[]>(() => {
+    const firstZone = initialState.zones?.[0]?.id;
+    return firstZone ? [firstZone] : [];
+  });
+
+  // Comments input map
+  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [openCommentsMap, setOpenCommentsMap] = useState<Record<string, boolean>>({});
+  const [openEmojiPickerPostId, setOpenEmojiPickerPostId] = useState<string | null>(null);
+
+  // Chat state
+  const [selectedThreadId, setSelectedThreadId] = useState<string>(() => {
+    return initialState.chatThreads?.[0]?.id || '';
+  });
+  const [chatInput, setChatInput] = useState('');
+  const [showNewGroupForm, setShowNewGroupForm] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupMembers, setNewGroupMembers] = useState<string[]>([]);
+
+  // Auth login/register state when logged out
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authDisplayName, setAuthDisplayName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+
+  const syncNewUserState = (newState: ZonedState) => {
+    setState(newState);
+    setSelectedZoneFilter('all');
+    if (newState.zones && newState.zones.length > 0) {
+      setSelectedPostZones([newState.zones[0].id]);
+    } else {
+      setSelectedPostZones([]);
+    }
+    if (newState.chatThreads && newState.chatThreads.length > 0) {
+      setSelectedThreadId(newState.chatThreads[0].id);
+    }
+  };
+
+  const handleLogout = async () => {
+    setShowSettingsMenu(false);
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorBanner(null);
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: authMode,
+        username: authUsername,
+        displayName: authDisplayName,
+        email: authEmail,
+        password: authPassword,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      syncNewUserState(data);
+      setAuthUsername('');
+      setAuthDisplayName('');
+      setAuthEmail('');
+      setAuthPassword('');
+    } else {
+      setErrorBanner(data.error || 'Authentication failed');
+    }
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPostImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const toggleComposerZone = (zoneId: string) => {
+    setSelectedPostZones((prev) =>
+      prev.includes(zoneId) ? prev.filter((id) => id !== zoneId) : [...prev, zoneId]
+    );
+  };
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!postText.trim() && !postImage) return;
+    if (selectedPostZones.length === 0) {
+      setErrorBanner('Select at least one Zone so your mutuals in that Zone can see this post.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setErrorBanner(null);
+    try {
+      const res = await fetch('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_post',
+          content: postText,
+          imageUrl: postImage,
+          zoneIds: selectedPostZones,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setState(data);
+        setPostText('');
+        setPostImage(null);
+      } else {
+        setErrorBanner(data.error || 'Could not publish post');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_post', postId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleToggleReaction = async (postId: string, emoji: string) => {
+    setOpenEmojiPickerPostId(null);
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_reaction', postId, emoji }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleAddComment = async (postId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    const text = (commentInputs[postId] || '').trim();
+    if (!text) return;
+
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add_comment', postId, content: text }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+      setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+    }
+  };
+
+  const handleMarkCaughtUp = async () => {
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_caught_up' }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleFollowUser = async (targetUserId?: string, username?: string) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/follows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'follow',
+        targetUserId,
+        username,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+    } else {
+      setErrorBanner(data.error || 'Could not connect with user');
+    }
+  };
+
+  const handleDeclineRequest = async (followerUserId: string) => {
+    const res = await fetch('/api/follows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'decline_request', followerUserId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleToggleZoneMember = async (zoneId: string, memberUserId: string) => {
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_member', zoneId, memberUserId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleCreateCustomZone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newZoneName.trim()) return;
+    setErrorBanner(null);
+
+    const parentZone = (state.zones || []).find((z) => z.id === newZoneParentId);
+    const chosenColor = parentZone ? parentZone.color : newZoneColor;
+
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_zone',
+        name: newZoneName.trim(),
+        color: chosenColor,
+        parentZoneId: newZoneParentId || null,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+      setNewZoneName('');
+      setNewZoneParentId('');
+      setShowZoneBuilder(false);
+    } else {
+      setErrorBanner(data.error || 'Could not create zone');
+    }
+  };
+
+  const handleDeleteZone = async (zoneId: string) => {
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_zone', zoneId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+      if (selectedZoneFilter === zoneId) setSelectedZoneFilter('all');
+    }
+  };
+
+  const handleSendChatMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text || !selectedThreadId) return;
+
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'send_message',
+        threadId: selectedThreadId,
+        content: text,
+      }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+      setChatInput('');
+    }
+  };
+
+  const handleCreateGroupChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_group',
+        name: newGroupName.trim(),
+        memberIds: newGroupMembers,
+      }),
+    });
+    if (res.ok) {
+      const updated: ZonedState = await res.json();
+      setState(updated);
+      setNewGroupName('');
+      setNewGroupMembers([]);
+      setShowNewGroupForm(false);
+      if (updated.chatThreads && updated.chatThreads.length > 0) {
+        setSelectedThreadId(updated.chatThreads[0].id);
+      }
+    }
+  };
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eventTitle.trim() || !eventDate.trim()) return;
+    const targetZones =
+      selectedZoneFilter !== 'all'
+        ? [selectedZoneFilter]
+        : selectedEventZones.length > 0
+        ? selectedEventZones
+        : state.zones?.[0]
+        ? [state.zones[0].id]
+        : [];
+
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'create_event',
+        title: eventTitle.trim(),
+        eventDate: eventDate.trim(),
+        location: eventLocation.trim(),
+        zoneIds: targetZones,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+      setEventTitle('');
+      setEventDate('');
+      setEventLocation('');
+      setShowEventForm(false);
+    } else {
+      setErrorBanner(data.error || 'Could not create event');
+    }
+  };
+
+  const handleToggleEventRsvp = async (eventId: string) => {
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_rsvp', eventId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleDeleteEvent = async (eventId: string) => {
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_event', eventId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  if (!state.currentUser) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '2rem 1.25rem',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: '880px',
+            width: '100%',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gap: '2rem',
+            alignItems: 'center',
+          }}
+        >
+          {/* Left Hero Column */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem', padding: '0.5rem' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.85rem' }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/zoned_logo.jpg"
+                alt="Zoned Logo"
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '14px',
+                  objectFit: 'cover',
+                  boxShadow: 'var(--shadow-sm)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              />
+              <span
+                style={{
+                  fontFamily: 'var(--font-serif), Georgia, serif',
+                  fontSize: '2.65rem',
+                  fontWeight: 700,
+                  letterSpacing: '-0.03em',
+                }}
+              >
+                Zoned
+              </span>
+            </div>
+
+            <h1
+              style={{
+                fontFamily: 'var(--font-serif), Georgia, serif',
+                fontSize: '1.85rem',
+                fontWeight: 700,
+                lineHeight: 1.25,
+                color: 'var(--text-primary)',
+              }}
+            >
+              Your people. Your zones. Zero noise.
+            </h1>
+          </div>
+
+          {/* Right Log In / Sign Up Card */}
+          <div
+            className="matrix-card"
+            style={{
+              padding: '2rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1.25rem',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '0.5rem', background: 'var(--bg-canvas)', padding: '0.3rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
+              <button
+                id="tab-auth-login"
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setErrorBanner(null);
+                }}
+                className={`btn ${authMode === 'login' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ flex: 1 }}
+              >
+                Log In
+              </button>
+              <button
+                id="tab-auth-register"
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setErrorBanner(null);
+                }}
+                className={`btn ${authMode === 'register' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ flex: 1 }}
+              >
+                Sign Up
+              </button>
+            </div>
+
+            {errorBanner && (
+              <div
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--zone-rose-bg)',
+                  color: 'var(--zone-rose-text)',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                }}
+              >
+                {errorBanner}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              {authMode === 'register' && (
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Full Name
+                  </label>
+                  <input
+                    id="auth-displayname-input"
+                    className="input-field"
+                    value={authDisplayName}
+                    onChange={(e) => setAuthDisplayName(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Username
+                </label>
+                <input
+                  id="auth-username-input"
+                  className="input-field"
+                  value={authUsername}
+                  onChange={(e) => setAuthUsername(e.target.value)}
+                  required
+                />
+              </div>
+
+              {authMode === 'register' && (
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    E-mail
+                  </label>
+                  <input
+                    id="auth-email-input"
+                    type="email"
+                    className="input-field"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Password
+                </label>
+                <input
+                  id="auth-password-input"
+                  type="password"
+                  className="input-field"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <button id="auth-submit-btn" type="submit" className="btn btn-primary" style={{ marginTop: '0.25rem', width: '100%' }}>
+                {authMode === 'login' ? 'Log In' : 'Create Account'}
+              </button>
+            </form>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const currentUser = state.currentUser;
+  const zones = state.zones || [];
+  const mutuals = state.mutuals || [];
+  const incomingRequests = state.incomingRequests || [];
+  const otherUsers = state.otherUsers || [];
+  const allPosts = state.posts || [];
+  const allEvents = state.events || [];
+  const chatThreads = state.chatThreads || [];
+  const myOwnPosts = allPosts.filter((p) => p.author_id === currentUser.id);
+
+  // Organize zones hierarchically: root zones followed immediately by their branched sub-zones
+  const rootZones = zones.filter((z) => !z.parent_zone_id);
+  const getChildZones = (parentId: string) => zones.filter((z) => z.parent_zone_id === parentId);
+
+  const filteredPosts =
+    selectedZoneFilter === 'all'
+      ? allPosts
+      : allPosts.filter((p) => p.viewerZoneIds.includes(selectedZoneFilter));
+
+  const filteredEvents =
+    selectedZoneFilter === 'all'
+      ? allEvents
+      : allEvents.filter((ev) => ev.viewerZoneIds.includes(selectedZoneFilter));
+
+  const unreadPosts = filteredPosts.filter((p) => p.created_at > currentUser.last_seen_post_at);
+  const earlierPosts = filteredPosts.filter((p) => p.created_at <= currentUser.last_seen_post_at);
+
+  const activeThread =
+    chatThreads.find((t) => t.id === selectedThreadId) || chatThreads[0] || null;
+
+  // Filter search candidates by searchQuery while preserving "most mutual friends first" order
+  const matchingCandidates = otherUsers.filter((u) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase().replace(/^@/, '');
+    return (
+      u.username.toLowerCase().includes(q) ||
+      u.display_name.toLowerCase().includes(q) ||
+      u.bio.toLowerCase().includes(q)
+    );
+  });
+
+  const formatZoneLabel = (zone: ZoneItem) => {
+    return zone.name;
+  };
+
+  const renderPostCard = (post: FeedPost) => {
+    const isCommentsOpen = openCommentsMap[post.id] || post.comments.length > 0;
+    const primaryEmojis = ['❤️', '😂', '🔥', '👏', '😮', '😢', '🎉', '☕'];
+    const extraEmojis = ['💯', '🙌', '😍', '🤔', '🥳', '✨', '🤝', '🫡'];
+    const activeExtraEmojis = Array.from(
+      new Set(
+        post.reactions
+          .map((r) => r.emoji)
+          .filter((em) => !primaryEmojis.includes(em))
+      )
+    );
+    const visibleEmojis = [...primaryEmojis, ...activeExtraEmojis];
+    const isEmojiPickerOpen = openEmojiPickerPostId === post.id;
+
+    return (
+      <article key={post.id} id={`post-card-${post.id}`} className="post-card">
+        <div className="post-header">
+          <div className="post-author-group">
+            <div className="avatar-circle" style={{ backgroundColor: post.author_avatar_color }}>
+              {getInitials(post.author_display_name)}
+            </div>
+            <div>
+              <div className="post-author-name">
+                <span>{post.author_display_name.replace(' (You)', '')}</span>
+              </div>
+              <div className="post-meta-line">
+                <span style={{ fontFamily: 'var(--font-mono), monospace' }}>@{post.author_username}</span>
+                <span>·</span>
+                <span>{formatTimeAgo(post.created_at)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="post-badges">
+            {post.isOwnPost
+              ? post.authorTargetZones.map((z) => {
+                  const fullZone = zones.find((zi) => zi.id === z.id);
+                  return (
+                    <span key={z.id} className={`zone-pill ${z.color}`}>
+                      <span className="zone-pill-dot" />
+                      {fullZone ? formatZoneLabel(fullZone) : z.name}
+                    </span>
+                  );
+                })
+              : post.viewerZoneBadges.map((z) => {
+                  const fullZone = zones.find((zi) => zi.id === z.id);
+                  return (
+                    <span key={z.id} className={`zone-pill ${z.color}`}>
+                      <span className="zone-pill-dot" />
+                      {fullZone ? formatZoneLabel(fullZone) : z.name}
+                    </span>
+                  );
+                })}
+
+            {post.isOwnPost && (
+              <button
+                id={`delete-post-${post.id}`}
+                type="button"
+                onClick={() => handleDeletePost(post.id)}
+                className="btn btn-ghost btn-sm"
+                title="Delete post"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {post.content && <p className="post-body">{post.content}</p>}
+
+        {post.image_url && (
+          <div className="post-image-wrap">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={post.image_url} alt="Post attachment" className="post-image" />
+          </div>
+        )}
+
+        <div className="post-actions-bar" style={{ position: 'relative' }}>
+          <div className="reaction-group" style={{ flexWrap: 'wrap' }}>
+            {visibleEmojis.map((emoji) => {
+              const matching = post.reactions.filter((r) => r.emoji === emoji);
+              const myReaction = matching.some((r) => r.user_id === currentUser.id);
+              return (
+                <button
+                  key={emoji}
+                  id={`react-${post.id}-${emoji}`}
+                  type="button"
+                  onClick={() => handleToggleReaction(post.id, emoji)}
+                  className={`reaction-btn ${myReaction ? 'active' : ''}`}
+                >
+                  <span>{emoji}</span>
+                  {matching.length > 0 && <span>{matching.length}</span>}
+                </button>
+              );
+            })}
+            <button
+              id={`more-emojis-${post.id}`}
+              type="button"
+              onClick={() =>
+                setOpenEmojiPickerPostId(isEmojiPickerOpen ? null : post.id)
+              }
+              className="reaction-btn"
+              title="More emojis"
+            >
+              <span>+</span>
+            </button>
+          </div>
+
+          {isEmojiPickerOpen && (
+            <div
+              className="matrix-card"
+              style={{
+                position: 'absolute',
+                bottom: '100%',
+                left: 0,
+                marginBottom: '0.4rem',
+                padding: '0.45rem',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.3rem',
+                zIndex: 30,
+                boxShadow: 'var(--shadow-md)',
+              }}
+            >
+              {extraEmojis.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleToggleReaction(post.id, emoji)}
+                  className="reaction-btn"
+                >
+                  <span>{emoji}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            id={`toggle-comments-${post.id}`}
+            type="button"
+            onClick={() =>
+              setOpenCommentsMap((prev) => ({
+                ...prev,
+                [post.id]: !isCommentsOpen,
+              }))
+            }
+            className="btn btn-ghost btn-sm"
+          >
+            <MessageSquare size={14} />
+            <span>
+              {post.comments.length > 0
+                ? `${post.comments.length} ${post.comments.length === 1 ? 'Reply' : 'Replies'}`
+                : 'Reply'}
+            </span>
+          </button>
+        </div>
+
+        {isCommentsOpen && (
+          <div className="comments-section">
+            {post.comments.map((c) => (
+              <div
+                key={c.id}
+                className="comment-item"
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+              >
+                <div
+                  className="avatar-circle sm"
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    fontSize: '0.65rem',
+                    backgroundColor: c.author_avatar_color,
+                    flexShrink: 0,
+                  }}
+                >
+                  {getInitials(c.author_display_name)}
+                </div>
+                <span className="comment-author">
+                  {c.author_display_name}{' '}
+                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontFamily: 'var(--font-mono), monospace' }}>
+                    @{c.author_username}
+                  </span>
+                </span>
+                <span className="comment-text">{c.content}</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                  {formatTimeAgo(c.created_at)}
+                </span>
+              </div>
+            ))}
+            <form onSubmit={(e) => handleAddComment(post.id, e)} className="comment-form">
+              <div
+                className="avatar-circle sm"
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  fontSize: '0.68rem',
+                  backgroundColor: currentUser.avatar_color,
+                  flexShrink: 0,
+                }}
+              >
+                {getInitials(currentUser.display_name)}
+              </div>
+              <input
+                id={`comment-input-${post.id}`}
+                className="input-field"
+                placeholder="Write a reply..."
+                value={commentInputs[post.id] || ''}
+                onChange={(e) =>
+                  setCommentInputs((prev) => ({
+                    ...prev,
+                    [post.id]: e.target.value,
+                  }))
+                }
+              />
+              <button id={`comment-submit-${post.id}`} type="submit" className="btn btn-secondary btn-sm">
+                Send
+              </button>
+            </form>
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  const renderZoneCard = (z: ZoneItem, isChild: boolean) => {
+    const members = mutuals.filter((m) => z.memberIds.includes(m.id));
+    const isExpanded = expandedZoneId === z.id;
+
+    return (
+      <div
+        key={z.id}
+        style={{
+          padding: '0.65rem 0.75rem',
+          marginLeft: isChild ? '1rem' : 0,
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--bg-canvas)',
+          border: '1px solid var(--border-subtle)',
+          borderLeft: isChild ? '3px solid var(--border-strong)' : '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.45rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0 }}>
+            {isChild && <GitBranch size={12} color="var(--text-muted)" />}
+            <span className={`zone-pill ${z.color}`}>
+              <span className="zone-pill-dot" />
+              {z.name}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <button
+              type="button"
+              onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem' }}
+              title="Assign or remove connections in this Zone"
+            >
+              {isExpanded ? 'Done' : `People (${members.length})`}
+            </button>
+
+            {!isChild && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewZoneParentId(z.id);
+                  setNewZoneColor(z.color);
+                  setShowZoneBuilder(true);
+                }}
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '0.18rem 0.35rem' }}
+                title={`Branch a sub-zone off ${z.name}`}
+              >
+                <GitBranch size={13} />
+              </button>
+            )}
+
+            {zones.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleDeleteZone(z.id)}
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '0.18rem 0.35rem' }}
+                title="Delete Zone"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          {members.length > 0 ? members.map((m) => `@${m.username}`).join(', ') : 'No connections assigned yet'}
+        </div>
+
+        {isExpanded && (
+          <div
+            style={{
+              paddingTop: '0.45rem',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '0.35rem',
+            }}
+          >
+            {mutuals.map((m) => {
+              const inZone = z.memberIds.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => handleToggleZoneMember(z.id, m.id)}
+                  className={`zone-select-chip ${inZone ? 'selected' : ''}`}
+                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+                >
+                  <span>{m.display_name}</span>
+                  {inZone ? <Check size={11} color="var(--accent-primary)" /> : <Plus size={11} />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <div className="app-shell">
+        {/* TALL, SKINNY LEFT MENU WITH ICONS (Home, Search, Chat, Notifications, Profile) */}
+        <aside className="left-rail">
+          <nav className="nav-menu" aria-label="Primary Navigation">
+            <button
+              id="nav-home-btn"
+              type="button"
+              onClick={() => setActivePage('home')}
+              className={`nav-btn ${activePage === 'home' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <Home size={24} strokeWidth={activePage === 'home' ? 2.5 : 2} />
+                {unreadPosts.length > 0 && <span className="nav-icon-dot" />}
+              </span>
+              <span>Home</span>
+            </button>
+
+            <button
+              id="nav-search-btn"
+              type="button"
+              onClick={() => setActivePage('search')}
+              className={`nav-btn ${activePage === 'search' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <Search size={24} strokeWidth={activePage === 'search' ? 2.5 : 2} />
+              </span>
+              <span>Search</span>
+            </button>
+
+            <button
+              id="nav-chat-btn"
+              type="button"
+              onClick={() => setActivePage('chat')}
+              className={`nav-btn ${activePage === 'chat' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <MessageCircle size={24} strokeWidth={activePage === 'chat' ? 2.5 : 2} />
+              </span>
+              <span>Chat</span>
+            </button>
+
+            <button
+              id="nav-notifications-btn"
+              type="button"
+              onClick={() => setActivePage('notifications')}
+              className={`nav-btn ${activePage === 'notifications' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <Bell size={24} strokeWidth={activePage === 'notifications' ? 2.5 : 2} />
+                {incomingRequests.length > 0 && (
+                  <span className="nav-icon-badge">{incomingRequests.length}</span>
+                )}
+              </span>
+              <span>Notifications</span>
+            </button>
+
+            <button
+              id="nav-profile-btn"
+              type="button"
+              onClick={() => setActivePage('profile')}
+              className={`nav-btn ${activePage === 'profile' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <User size={24} strokeWidth={activePage === 'profile' ? 2.5 : 2} />
+              </span>
+              <span>Profile</span>
+            </button>
+          </nav>
+        </aside>
+
+        {/* CENTER STREAM */}
+        <main className="center-stream">
+          {errorBanner && (
+            <div
+              style={{
+                padding: '0.85rem 1.1rem',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--zone-rose-bg)',
+                color: 'var(--zone-rose-text)',
+                fontSize: '0.86rem',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span>{errorBanner}</span>
+              <button
+                type="button"
+                onClick={() => setErrorBanner(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {/* PAGE 1: HOME (Main Feed) */}
+          {activePage === 'home' && (
+            <>
+              <section className="stream-header-card">
+                <div className="stream-title-row">
+                  <h1 className="stream-h1">Home</h1>
+                </div>
+
+                <div className="zone-filter-tabs" role="tablist" aria-label="Filter feed by Zone">
+                  <button
+                    id="filter-zone-all"
+                    type="button"
+                    onClick={() => setSelectedZoneFilter('all')}
+                    className={`zone-tab ${selectedZoneFilter === 'all' ? 'active' : ''}`}
+                  >
+                    <span>All</span>
+                    <span className="zone-tab-count">{allPosts.length}</span>
+                  </button>
+                  {zones.map((z) => {
+                    const count = allPosts.filter((p) => p.viewerZoneIds.includes(z.id)).length;
+                    return (
+                      <button
+                        key={z.id}
+                        id={`filter-zone-${z.slug}`}
+                        type="button"
+                        onClick={() => setSelectedZoneFilter(z.id)}
+                        className={`zone-tab ${selectedZoneFilter === z.id ? 'active' : ''}`}
+                      >
+                        <span
+                          className="zone-pill-dot"
+                          style={{
+                            background: `var(--zone-${z.color}-dot)`,
+                          }}
+                        />
+                        <span>{formatZoneLabel(z)}</span>
+                        <span className="zone-tab-count">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Post Composer */}
+              <section className="composer-card" aria-label="Create a post">
+                <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  <div className="composer-top">
+                    <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
+                      {getInitials(currentUser.display_name)}
+                    </div>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      <textarea
+                        id="post-composer-textarea"
+                        className="composer-textarea"
+                        placeholder="Write a post..."
+                        value={postText}
+                        onChange={(e) => setPostText(e.target.value)}
+                      />
+
+                      {postImage && (
+                        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '240px' }}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={postImage}
+                            alt="Upload preview"
+                            style={{
+                              width: '100%',
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid var(--border-subtle)',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setPostImage(null)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ position: 'absolute', top: '6px', right: '6px' }}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="composer-zone-selector">
+                    <div className="composer-zone-label">
+                      <span>Who can see this post:</span>
+                    </div>
+                    <div className="composer-zone-chips">
+                      {zones.map((z) => {
+                        const isSelected = selectedPostZones.includes(z.id);
+                        return (
+                          <button
+                            key={z.id}
+                            id={`composer-zone-chip-${z.slug}`}
+                            type="button"
+                            onClick={() => toggleComposerZone(z.id)}
+                            className={`zone-select-chip ${isSelected ? 'selected' : ''}`}
+                          >
+                            <span
+                              className="zone-pill-dot"
+                              style={{ background: `var(--zone-${z.color}-dot)` }}
+                            />
+                            <span>{formatZoneLabel(z)}</span>
+                            {isSelected && <Check size={13} color="var(--accent-primary)" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="composer-footer">
+                    <div>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageUpload}
+                        style={{ display: 'none' }}
+                      />
+                      <button
+                        id="composer-add-photo-btn"
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <ImageIcon size={15} />
+                        <span>Add Photo</span>
+                      </button>
+                    </div>
+
+                    <button
+                      id="composer-publish-btn"
+                      type="submit"
+                      disabled={isSubmitting || (!postText.trim() && !postImage)}
+                      className="btn btn-primary"
+                    >
+                      <Send size={15} />
+                      <span>Post</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              {unreadPosts.map(renderPostCard)}
+
+              <div id="caught-up-boundary" className="caught-up-divider">
+                <div className="caught-up-icon">
+                  <CheckCircle2 size={22} />
+                </div>
+                <h2 className="caught-up-title">You&apos;re all caught up</h2>
+                {unreadPosts.length > 0 && (
+                  <button
+                    id="mark-caught-up-btn"
+                    type="button"
+                    onClick={handleMarkCaughtUp}
+                    className="btn btn-secondary btn-sm"
+                    style={{ marginTop: '0.25rem' }}
+                  >
+                    <Check size={14} />
+                    <span>Mark as read</span>
+                  </button>
+                )}
+              </div>
+
+              {earlierPosts.map(renderPostCard)}
+            </>
+          )}
+
+          {/* PAGE 2: SEARCH (Search for users to add, ranked by most mutual friends first) */}
+          {activePage === 'search' && (
+            <>
+              <section className="stream-header-card">
+                <h1 className="stream-h1">Search</h1>
+                <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.25rem' }}>
+                  <input
+                    id="user-search-input"
+                    className="input-field"
+                    placeholder="Search by username or name..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+              </section>
+
+              <section className="matrix-card">
+                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>
+                  Suggested People ({matchingCandidates.length})
+                </h2>
+
+                {matchingCandidates.length === 0 ? (
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                    No matching users found.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    {matchingCandidates.map((candidate) => (
+                      <div key={candidate.id} className="mutual-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <div className="avatar-circle sm" style={{ backgroundColor: candidate.avatar_color }}>
+                            {getInitials(candidate.display_name)}
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 650, fontSize: '0.94rem' }}>
+                              {candidate.display_name}{' '}
+                              <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
+                                @{candidate.username}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
+                              {candidate.mutualFriendsCount > 0 ? (
+                                <strong style={{ color: 'var(--text-primary)' }}>
+                                  {candidate.mutualFriendsCount} mutual{' '}
+                                  {candidate.mutualFriendsCount === 1 ? 'friend' : 'friends'}
+                                </strong>
+                              ) : (
+                                <span>0 mutual friends</span>
+                              )}
+                              {candidate.mutualFriendNames.length > 0 && (
+                                <span> ({candidate.mutualFriendNames.join(', ')})</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          {candidate.connectionStatus === 'outgoing' ? (
+                            <span
+                              style={{
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                padding: '0.35rem 0.75rem',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-elevated)',
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              Requested
+                            </span>
+                          ) : candidate.connectionStatus === 'incoming' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleFollowUser(candidate.id)}
+                              className="btn btn-primary btn-sm"
+                            >
+                              Accept Request
+                            </button>
+                          ) : (
+                            <button
+                              id={`search-add-${candidate.username}`}
+                              type="button"
+                              onClick={() => handleFollowUser(candidate.id)}
+                              className="btn btn-primary btn-sm"
+                            >
+                              <UserPlus size={14} />
+                              <span>Add</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* PAGE 3: FUNCTIONING CHAT */}
+          {activePage === 'chat' && (
+            <>
+              <section className="stream-header-card">
+                <div className="stream-title-row">
+                  <div>
+                    <h1 className="stream-h1">Chat</h1>
+                    <p className="stream-subtitle">Direct messages and group chats with your mutuals.</p>
+                  </div>
+                  <button
+                    id="new-group-chat-btn"
+                    type="button"
+                    onClick={() => setShowNewGroupForm((v) => !v)}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <Plus size={14} />
+                    <span>New Group Chat</span>
+                  </button>
+                </div>
+
+                {showNewGroupForm && (
+                  <form
+                    onSubmit={handleCreateGroupChat}
+                    style={{
+                      paddingTop: '0.85rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.65rem',
+                    }}
+                  >
+                    <input
+                      id="new-group-name-input"
+                      className="input-field"
+                      placeholder="Group chat name (e.g. Weekend Cabin Crew)"
+                      value={newGroupName}
+                      onChange={(e) => setNewGroupName(e.target.value)}
+                      required
+                    />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {mutuals.map((m) => {
+                        const sel = newGroupMembers.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
+                              setNewGroupMembers((prev) =>
+                                sel ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                              )
+                            }
+                            className={`zone-select-chip ${sel ? 'selected' : ''}`}
+                            style={{ padding: '0.25rem 0.65rem', fontSize: '0.76rem' }}
+                          >
+                            <span>{m.display_name}</span>
+                            {sel && <Check size={12} color="var(--accent-primary)" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewGroupForm(false)}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        Cancel
+                      </button>
+                      <button type="submit" className="btn btn-primary btn-sm">
+                        Create Group
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+
+              <section className="chat-layout">
+                {/* Left Thread List */}
+                <div className="chat-sidebar">
+                  <div className="chat-sidebar-header">
+                    <span
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Conversations ({chatThreads.length})
+                    </span>
+                  </div>
+                  <div className="chat-thread-list">
+                    {chatThreads.map((t) => {
+                      const isSelected = activeThread?.id === t.id;
+                      const lastMsg = t.messages[t.messages.length - 1];
+                      return (
+                        <button
+                          key={t.id}
+                          id={`chat-thread-${t.id}`}
+                          type="button"
+                          onClick={() => setSelectedThreadId(t.id)}
+                          className={`chat-thread-btn ${isSelected ? 'active' : ''}`}
+                        >
+                          <div className="avatar-circle sm" style={{ backgroundColor: t.avatarColor }}>
+                            {getInitials(t.name)}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.35rem',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontWeight: 650,
+                                  fontSize: '0.88rem',
+                                  color: 'var(--text-primary)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {t.name}
+                              </span>
+                              {t.isGroup && (
+                                <span
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    padding: '0.08rem 0.4rem',
+                                    borderRadius: 'var(--radius-pill)',
+                                    background: 'var(--bg-elevated)',
+                                    color: 'var(--text-secondary)',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  Group
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '0.76rem',
+                                color: 'var(--text-secondary)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                marginTop: '0.12rem',
+                              }}
+                            >
+                              {lastMsg ? lastMsg.content : 'No messages yet'}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Active Conversation Window */}
+                {activeThread ? (
+                  <div className="chat-window">
+                    <div className="chat-window-header">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                        <div className="avatar-circle sm" style={{ backgroundColor: activeThread.avatarColor }}>
+                          {getInitials(activeThread.name)}
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{activeThread.name}</div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                            {activeThread.isGroup
+                              ? activeThread.participants.map((p) => `@${p.username}`).join(', ')
+                              : activeThread.handle}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="chat-messages-scroll">
+                      {activeThread.messages.map((m) => {
+                        const isMine = m.sender_id === currentUser.id;
+                        return (
+                          <div key={m.id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
+                            {!isMine && (
+                              <span
+                                style={{
+                                  fontSize: '0.72rem',
+                                  fontWeight: 600,
+                                  color: 'var(--text-muted)',
+                                  paddingLeft: '0.25rem',
+                                }}
+                              >
+                                {m.sender_display_name} (@{m.sender_username})
+                              </span>
+                            )}
+                            <div className="chat-bubble">{m.content}</div>
+                            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', padding: '0 0.25rem' }}>
+                              {formatTimeAgo(m.created_at)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <form onSubmit={handleSendChatMessage} className="chat-composer-bar">
+                      <input
+                        id="chat-message-input"
+                        className="input-field"
+                        placeholder={`Message ${activeThread.name}...`}
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                      />
+                      <button id="chat-send-btn" type="submit" className="btn btn-primary btn-sm">
+                        <Send size={14} />
+                        <span>Send</span>
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <div style={{ padding: '2rem', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                    Select a conversation to start chatting.
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* PAGE 4: NOTIFICATIONS */}
+          {activePage === 'notifications' && (
+            <>
+              <section className="stream-header-card">
+                <h1 className="stream-h1">Notifications</h1>
+                <p className="stream-subtitle">
+                  Connection requests, reactions, comments, and tags.
+                </p>
+              </section>
+
+              {incomingRequests.length > 0 && (
+                <section className="matrix-card" style={{ borderColor: 'var(--accent-primary)' }}>
+                  <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Connection Requests</h2>
+                  {incomingRequests.map((req) => (
+                    <div key={req.id} className="mutual-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <div className="avatar-circle sm" style={{ backgroundColor: req.avatar_color }}>
+                          {getInitials(req.display_name)}
+                        </div>
+                        <span style={{ fontSize: '0.92rem', fontWeight: 600 }}>
+                          @{req.username} wants to connect
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                        <button
+                          id={`notif-accept-${req.username}`}
+                          type="button"
+                          onClick={() => handleFollowUser(req.id)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          id={`notif-decline-${req.username}`}
+                          type="button"
+                          onClick={() => handleDeclineRequest(req.id)}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              <section className="matrix-card">
+                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Recent Activity</h2>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  <div className="mutual-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div className="avatar-circle sm" style={{ backgroundColor: '#E07A5F' }}>
+                        ML
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>@maya</strong> reacted 🔥 to your post
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>15m ago</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mutual-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div className="avatar-circle sm" style={{ backgroundColor: '#D48C46' }}>
+                        LO
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>@liam</strong> commented on a post in <strong>Friends</strong>
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>22m ago</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mutual-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div className="avatar-circle sm" style={{ backgroundColor: '#3D8B6E' }}>
+                        MR
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.9rem' }}>
+                          <strong>@marco_bro</strong> tagged you in <strong>Family</strong>
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>1h ago</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* PAGE 5: PROFILE */}
+          {activePage === 'profile' && (
+            <>
+              <section className="matrix-card" style={{ padding: '1.75rem' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '1rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
+                    <div className="avatar-circle lg" style={{ backgroundColor: currentUser.avatar_color }}>
+                      {getInitials(currentUser.display_name)}
+                    </div>
+                    <div>
+                      <h1 className="stream-h1">{currentUser.display_name.replace(' (You)', '')}</h1>
+                      <div
+                        style={{
+                          fontFamily: 'var(--font-mono), monospace',
+                          fontSize: '0.88rem',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        @{currentUser.username}
+                      </div>
+                      <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '0.45rem' }}>
+                        {currentUser.bio}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      id="profile-settings-wheel-btn"
+                      type="button"
+                      onClick={() => setShowSettingsMenu((v) => !v)}
+                      className="btn btn-ghost btn-sm"
+                      title="Settings"
+                      style={{ padding: '0.45rem', borderRadius: '50%' }}
+                    >
+                      <Settings size={20} />
+                    </button>
+
+                    {showSettingsMenu && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          right: 0,
+                          top: '2.4rem',
+                          minWidth: '175px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-md)',
+                          boxShadow: 'var(--shadow-float)',
+                          padding: '0.35rem',
+                          zIndex: 50,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.2rem',
+                        }}
+                      >
+                        <button
+                          id="settings-logout-btn"
+                          type="button"
+                          onClick={handleLogout}
+                          className="btn btn-ghost btn-sm"
+                          style={{
+                            width: '100%',
+                            justifyContent: 'flex-start',
+                            color: 'var(--zone-rose-text)',
+                          }}
+                        >
+                          <LogOut size={14} />
+                          <span>Log Out</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '1.5rem',
+                    paddingTop: '0.85rem',
+                    borderTop: '1px solid var(--border-subtle)',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <div>
+                    <strong>{myOwnPosts.length}</strong>{' '}
+                    <span style={{ color: 'var(--text-secondary)' }}>Posts</span>
+                  </div>
+                  <div>
+                    <strong>{mutuals.length}</strong>{' '}
+                    <span style={{ color: 'var(--text-secondary)' }}>Mutuals</span>
+                  </div>
+                  <div>
+                    <strong>{zones.length}</strong>{' '}
+                    <span style={{ color: 'var(--text-secondary)' }}>Zones</span>
+                  </div>
+                </div>
+              </section>
+
+              <div
+                style={{
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  color: 'var(--text-muted)',
+                  padding: '0.25rem 0.25rem 0',
+                }}
+              >
+                Your Posts ({myOwnPosts.length})
+              </div>
+
+              {myOwnPosts.length === 0 ? (
+                <section className="matrix-card">
+                  <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                    You haven&apos;t posted anything yet.
+                  </p>
+                </section>
+              ) : (
+                myOwnPosts.map(renderPostCard)
+              )}
+            </>
+          )}
+        </main>
+
+        {/* RIGHT RAIL: EVENTS (ABOVE YOUR ZONES) + ZONES & SUB-ZONES BUILDER */}
+        <aside className="right-rail">
+          {/* EVENTS TAB ABOVE YOUR ZONES */}
+          <div className="inspector-card">
+            <div className="inspector-title">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Calendar size={14} color="var(--accent-primary)" />
+                <span>
+                  {selectedZoneFilter === 'all'
+                    ? `Events (${filteredEvents.length})`
+                    : `${zones.find((z) => z.id === selectedZoneFilter)?.name || 'Zone'} Events (${filteredEvents.length})`}
+                </span>
+              </span>
+
+              <button
+                id="toggle-new-event-btn"
+                type="button"
+                onClick={() => {
+                  if (selectedZoneFilter !== 'all') {
+                    setSelectedEventZones([selectedZoneFilter]);
+                  } else if (zones[0]) {
+                    setSelectedEventZones([zones[0].id]);
+                  }
+                  setShowEventForm((v) => !v);
+                }}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+              >
+                <Plus size={12} />
+                <span>New Event</span>
+              </button>
+            </div>
+
+            {showEventForm && (
+              <form
+                onSubmit={handleCreateEvent}
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-strong)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.55rem',
+                }}
+              >
+                <input
+                  id="event-title-input"
+                  className="input-field"
+                  placeholder="Event title (e.g. Friday Dinner)"
+                  value={eventTitle}
+                  onChange={(e) => setEventTitle(e.target.value)}
+                  required
+                />
+                <input
+                  id="event-date-input"
+                  className="input-field"
+                  placeholder="Date & time (e.g. Sat, Dec 12 · 7 PM)"
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  required
+                />
+                <input
+                  id="event-location-input"
+                  className="input-field"
+                  placeholder="Location (optional)"
+                  value={eventLocation}
+                  onChange={(e) => setEventLocation(e.target.value)}
+                />
+
+                {selectedZoneFilter === 'all' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Zone:
+                    </span>
+                    {zones.map((z) => {
+                      const sel = selectedEventZones.includes(z.id);
+                      return (
+                        <button
+                          key={z.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedEventZones((prev) =>
+                              sel ? prev.filter((id) => id !== z.id) : [...prev, z.id]
+                            )
+                          }
+                          className={`zone-select-chip ${sel ? 'selected' : ''}`}
+                          style={{ padding: '0.18rem 0.5rem', fontSize: '0.72rem' }}
+                        >
+                          <span
+                            className="zone-pill-dot"
+                            style={{ background: `var(--zone-${z.color}-dot)` }}
+                          />
+                          <span>{formatZoneLabel(z)}</span>
+                          {sel && <Check size={10} color="var(--accent-primary)" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowEventForm(false)}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Add
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {filteredEvents.length === 0 ? (
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                No planned events for this Zone yet.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {filteredEvents.map((ev) => {
+                  const isGoing = ev.rsvps.some((r) => r.user_id === currentUser.id);
+                  return (
+                    <div
+                      key={ev.id}
+                      style={{
+                        padding: '0.7rem 0.8rem',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-canvas)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                          {ev.viewerZoneBadges.map((zb) => (
+                            <span
+                              key={zb.id}
+                              className={`zone-pill ${zb.color}`}
+                              style={{ fontSize: '0.68rem', padding: '0.12rem 0.48rem' }}
+                            >
+                              <span className="zone-pill-dot" />
+                              {zb.name}
+                            </span>
+                          ))}
+                        </div>
+                        {ev.isOwnEvent && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEvent(ev.id)}
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '0.12rem 0.28rem' }}
+                            title="Delete event"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                        {ev.title}
+                      </div>
+
+                      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
+                        {ev.event_date}
+                      </div>
+
+                      {ev.location && (
+                        <div
+                          style={{
+                            fontSize: '0.74rem',
+                            color: 'var(--text-secondary)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                          }}
+                        >
+                          <MapPin size={11} />
+                          <span>{ev.location}</span>
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingTop: '0.35rem',
+                          borderTop: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          {ev.rsvps.length} going · @{ev.creator_username}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEventRsvp(ev.id)}
+                          className={`btn btn-sm ${isGoing ? 'btn-secondary' : 'btn-primary'}`}
+                          style={{ padding: '0.18rem 0.52rem', fontSize: '0.72rem' }}
+                        >
+                          {isGoing ? 'Going ✓' : 'Join'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="inspector-card">
+            <div className="inspector-title">
+              <span>Your Zones</span>
+              <button
+                id="toggle-zone-builder-btn"
+                type="button"
+                onClick={() => {
+                  setNewZoneParentId('');
+                  setShowZoneBuilder((v) => !v);
+                }}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+              >
+                <Plus size={12} />
+                <span>New Zone</span>
+              </button>
+            </div>
+
+            {showZoneBuilder && (
+              <form
+                onSubmit={handleCreateCustomZone}
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-strong)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.55rem',
+                }}
+              >
+                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {newZoneParentId
+                    ? `Branch sub-zone from ${zones.find((z) => z.id === newZoneParentId)?.name}`
+                    : 'Create Zone or Sub-Zone'}
+                </div>
+
+                <input
+                  id="custom-zone-name-input"
+                  className="input-field"
+                  placeholder="Zone name (e.g. Job A, Close Friends)"
+                  value={newZoneName}
+                  onChange={(e) => setNewZoneName(e.target.value)}
+                  required
+                />
+
+                <div>
+                  <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Branch off from:
+                  </label>
+                  <select
+                    id="custom-zone-parent-select"
+                    className="input-field"
+                    value={newZoneParentId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setNewZoneParentId(pid);
+                      const p = zones.find((z) => z.id === pid);
+                      if (p) setNewZoneColor(p.color);
+                    }}
+                  >
+                    <option value="">None (Entirely new top-level Zone)</option>
+                    {rootZones.map((rz) => (
+                      <option key={rz.id} value={rz.id}>
+                        Branch from {rz.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {!newZoneParentId && (
+                  <div>
+                    <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Color:
+                    </label>
+                    <select
+                      id="custom-zone-color-select"
+                      className="input-field"
+                      value={newZoneColor}
+                      onChange={(e) => setNewZoneColor(e.target.value)}
+                    >
+                      <option value="amber">Amber</option>
+                      <option value="emerald">Green</option>
+                      <option value="sky">Blue</option>
+                      <option value="rose">Rose</option>
+                    </select>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowZoneBuilder(false)}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Create
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              {rootZones.map((rz) => {
+                const children = getChildZones(rz.id);
+                return (
+                  <React.Fragment key={rz.id}>
+                    {renderZoneCard(rz, false)}
+                    {children.map((cz) => renderZoneCard(cz, true))}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav className="mobile-nav" aria-label="Mobile Navigation">
+        <button
+          type="button"
+          onClick={() => setActivePage('home')}
+          className={`btn ${activePage === 'home' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <Home size={16} />
+          <span>Home</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('search')}
+          className={`btn ${activePage === 'search' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <Search size={16} />
+          <span>Search</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('chat')}
+          className={`btn ${activePage === 'chat' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <MessageCircle size={16} />
+          <span>Chat</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('notifications')}
+          className={`btn ${activePage === 'notifications' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <Bell size={16} />
+          <span>Notifications</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('profile')}
+          className={`btn ${activePage === 'profile' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <User size={16} />
+          <span>Profile</span>
+        </button>
+      </nav>
+    </>
+  );
+}

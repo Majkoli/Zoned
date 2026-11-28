@@ -1,0 +1,24 @@
+import ZonedClient, { type ZonedState } from '@/components/ZonedClient';
+import { getCurrentUser, getFullStateForUser } from '@/lib/zoned';
+import { getDb } from '@/lib/db';
+
+export const dynamic = 'force-dynamic';
+
+export default async function HomePage() {
+  const user = await getCurrentUser();
+  let initialState: ZonedState;
+
+  if (!user) {
+    const db = getDb();
+    const allAccounts = db
+      .prepare(
+        'SELECT id, username, display_name, bio, avatar_color FROM users ORDER BY created_at ASC'
+      )
+      .all() as ZonedState['allAccounts'];
+    initialState = { currentUser: null, allAccounts };
+  } else {
+    initialState = getFullStateForUser(user.id);
+  }
+
+  return <ZonedClient initialState={initialState} />;
+}

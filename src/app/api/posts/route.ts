@@ -1,0 +1,113 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getDb } from '@/lib/db';
+import { getCurrentUser, getFullStateForUser } from '@/lib/zoned';
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const { action } = body;
+    const db = getDb();
+    const now = Date.now();
+
+    if (action === 'create_post') {
+      const content = String(body.content || '').trim();
+      const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+      const zoneIds: string[] = Array.isArray(body.zoneIds) ? body.zoneIds.map(String) : [];
+
+      if (!content && !imageUrl) {
+        return NextResponse.json({ error: 'Post cannot be empty.' }, { status: 400 });
+      }
+
+      if (zoneIds.length === 0) {
+        return NextResponse.json(
+          { error: 'Please select at least one Zone so your mutuals in that Zone can see your post.' },
+          { status: 400 }
+        );
+      }
+
+      // Verify all selected zones belong to the current user
+      const validZones = db
+        .prepare('SELECT id FROM zones WHERE owner_id = ?')
+        .all(user.id) as Array<{ id: string }>;
+      const validSet = new Set(validZones.map((z) => z.id));
+      const verifiedZoneIds = zoneIds.filter((id) => validSet.has(id));
+
+      if (verifiedZoneIds.length === 0) {
+        return NextResponse.json({ error: 'Invalid Zone selection.' }, { status: 400 });
+      }
+
+      const postId = `post_${user.id}_${now.toString(36)}`;
+      db.prepare(
+        `INSERT INTO posts (id, author_id, content, image_url, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(postId, user.id, content, imageUrl, now);
+
+      const insertPostZone = db.prepare(
+        `INSERT INTO post_zones (post_id, zone_id) VALUES (?, ?)`
+      );
+      for (const zId of verifiedZoneIds) {
+        insertPostZone.run(postId, zId);
+      }
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'delete_post') {
+      const { postId } = body;
+      db.prepare('DELETE FROM posts WHERE id = ? AND author_id = ?').run(postId, user.id);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'toggle_reaction') {
+      const { postId, emoji } = body;
+      const existing = db
+        .prepare('SELECT emoji FROM post_reactions WHERE post_id = ? AND user_id = ?')
+        .get(postId, user.id) as { emoji: string } | undefined;
+
+      if (existing && existing.emoji === emoji) {
+        db.prepare('DELETE FROM post_reactions WHERE post_id = ? AND user_id = ?').run(
+          postId,
+          user.id
+        );
+      } else {
+        db.prepare(
+          `INSERT OR REPLACE INTO post_reactions (post_id, user_id, emoji, created_at)
+           VALUES (?, ?, ?, ?)`
+        ).run(postId, user.id, String(emoji || '❤️'), now);
+      }
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'add_comment') {
+      const { postId } = body;
+      const content = String(body.content || '').trim();
+      if (!content) {
+        return NextResponse.json({ error: 'Comment cannot be empty' }, { status: 400 });
+      }
+
+      const commentId = `c_${user.id}_${now.toString(36)}`;
+      db.prepare(
+        `INSERT INTO post_comments (id, post_id, author_id, content, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(commentId, postId, user.id, content, now);
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'mark_caught_up') {
+      db.prepare('UPDATE users SET last_seen_post_at = ? WHERE id = ?').run(now, user.id);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    return NextResponse.json({ error: 'Unknown post action' }, { status: 400 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Post operation failed';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

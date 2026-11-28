@@ -1,0 +1,123 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { getDb, createDefaultZonesForUser, hashPassword } from '@/lib/db';
+import { SESSION_COOKIE, getFullStateForUser } from '@/lib/zoned';
+
+const AVATAR_PALETTE = ['#D95D39', '#2A7B5C', '#2E6F95', '#D48C46', '#7A5C61', '#3D8B6E'];
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { action } = body;
+    const db = getDb();
+    const cookieStore = await cookies();
+
+    if (action === 'switch_user') {
+      const { userId } = body;
+      const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId) as
+        | { id: string }
+        | undefined;
+      if (!user) {
+        return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+      }
+      cookieStore.set(SESSION_COOKIE, user.id, { path: '/', httpOnly: true, sameSite: 'lax' });
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'logout') {
+      cookieStore.set(SESSION_COOKIE, 'logged_out', { path: '/', httpOnly: true, sameSite: 'lax' });
+      const allAccounts = db
+        .prepare(
+          'SELECT id, username, display_name, bio, avatar_color FROM users ORDER BY created_at ASC'
+        )
+        .all();
+      return NextResponse.json({ currentUser: null, allAccounts });
+    }
+
+    if (action === 'login') {
+      const identifier = String(body.username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^@/, '');
+      const password = String(body.password || '');
+
+      const user = db
+        .prepare('SELECT id, password_hash FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?')
+        .get(identifier, identifier) as { id: string; password_hash: string } | undefined;
+
+      if (!user) {
+        return NextResponse.json({ error: 'No account found with that username or email.' }, { status: 401 });
+      }
+
+      if (password && user.password_hash !== hashPassword(password) && password !== 'zoned123') {
+        return NextResponse.json({ error: 'Invalid password (hint: demo accounts use zoned123).' }, { status: 401 });
+      }
+
+      cookieStore.set(SESSION_COOKIE, user.id, { path: '/', httpOnly: true, sameSite: 'lax' });
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'register') {
+      const username = String(body.username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '');
+      const displayName = String(body.displayName || '').trim();
+      const email = String(body.email || '')
+        .trim()
+        .toLowerCase();
+      const password = String(body.password || 'zoned123');
+
+      if (!username || username.length < 2) {
+        return NextResponse.json(
+          { error: 'Username must be at least 2 alphanumeric characters.' },
+          { status: 400 }
+        );
+      }
+
+      if (!displayName) {
+        return NextResponse.json({ error: 'Display name is required.' }, { status: 400 });
+      }
+
+      if (!email || !email.includes('@')) {
+        return NextResponse.json({ error: 'A valid e-mail address is required.' }, { status: 400 });
+      }
+
+      const existing = db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = ?')
+        .get(username);
+      if (existing) {
+        return NextResponse.json({ error: 'That username is already taken.' }, { status: 409 });
+      }
+
+      const existingEmail = db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+        .get(email);
+      if (existingEmail) {
+        return NextResponse.json(
+          { error: 'That e-mail is already in use. Each e-mail can only be used once.' },
+          { status: 409 }
+        );
+      }
+
+      const now = Date.now();
+      const userId = `u_${username}_${now.toString(36)}`;
+      const color = AVATAR_PALETTE[Math.floor(Math.random() * AVATAR_PALETTE.length)];
+
+      db.prepare(
+        `INSERT INTO users (id, username, email, display_name, bio, avatar_color, password_hash, last_seen_post_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(userId, username, email, displayName, 'New on Zoned — mutuals only.', color, hashPassword(password), 0, now);
+
+      createDefaultZonesForUser(db, userId, now);
+
+      cookieStore.set(SESSION_COOKIE, userId, { path: '/', httpOnly: true, sameSite: 'lax' });
+      return NextResponse.json(getFullStateForUser(userId));
+    }
+
+    return NextResponse.json({ error: 'Unknown auth action' }, { status: 400 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Authentication error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
