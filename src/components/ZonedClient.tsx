@@ -797,6 +797,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       ? allEvents
       : allEvents.filter((ev) => ev.viewerZoneIds.includes(selectedZoneFilter));
 
+  const activeZoneObj =
+    selectedZoneFilter !== 'all' ? zones.find((z) => z.id === selectedZoneFilter) || null : null;
+  const activeZoneTheme = activePage === 'home' && activeZoneObj ? activeZoneObj.color : 'default';
+
   const unreadPosts = filteredPosts.filter((p) => p.created_at > currentUser.last_seen_post_at);
   const earlierPosts = filteredPosts.filter((p) => p.created_at <= currentUser.last_seen_post_at);
 
@@ -1148,7 +1152,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   return (
     <>
-      <div className="app-shell">
+      <div className="app-shell" data-zone-theme={activeZoneTheme}>
         {/* TALL, SKINNY LEFT MENU WITH ICONS (Home, Search, Chat, Notifications, Profile) */}
         <aside className="left-rail">
           <nav className="nav-menu" aria-label="Primary Navigation">
@@ -1248,9 +1252,20 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {/* PAGE 1: HOME (Main Feed) */}
           {activePage === 'home' && (
             <>
-              <section className="stream-header-card">
+              <section
+                className="stream-header-card"
+                style={{
+                  borderColor: activeZoneObj ? 'var(--accent-border)' : 'var(--border-subtle)',
+                  borderTop: activeZoneObj ? '3px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                }}
+              >
                 <div className="stream-title-row">
-                  <h1 className="stream-h1">Home</h1>
+                  <h1
+                    className="stream-h1"
+                    style={{ color: activeZoneObj ? 'var(--accent-primary)' : 'var(--text-primary)' }}
+                  >
+                    {activeZoneObj ? activeZoneObj.name : 'Home'}
+                  </h1>
                 </div>
 
                 <div className="zone-filter-tabs" role="tablist" aria-label="Filter feed by Zone">
@@ -1265,18 +1280,19 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   </button>
                   {zones.map((z) => {
                     const count = allPosts.filter((p) => p.viewerZoneIds.includes(z.id)).length;
+                    const isSelected = selectedZoneFilter === z.id;
                     return (
                       <button
                         key={z.id}
                         id={`filter-zone-${z.slug}`}
                         type="button"
                         onClick={() => setSelectedZoneFilter(z.id)}
-                        className={`zone-tab ${selectedZoneFilter === z.id ? 'active' : ''}`}
+                        className={`zone-tab ${isSelected ? 'active' : ''}`}
                       >
                         <span
                           className="zone-pill-dot"
                           style={{
-                            background: `var(--zone-${z.color}-dot)`,
+                            background: isSelected ? '#ffffff' : `var(--zone-${z.color}-dot)`,
                           }}
                         />
                         <span>{formatZoneLabel(z)}</span>
