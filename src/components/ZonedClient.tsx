@@ -255,6 +255,86 @@ function formatExpiresIn(expiresAt?: number | null) {
   return `${diffDays}d left`;
 }
 
+const MONTH_MAP: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+};
+
+function parseEventTimestamp(dateStr: string): number {
+  if (!dateStr) return Number.MAX_SAFE_INTEGER;
+  const now = Date.now();
+  const nowDate = new Date(now);
+  const direct = Date.parse(dateStr.replace('·', ' '));
+  if (!Number.isNaN(direct) && /\d{4}/.test(dateStr)) {
+    return direct >= now ? direct - now : Number.MAX_SAFE_INTEGER / 2 + (now - direct);
+  }
+
+  const lower = dateStr.toLowerCase();
+  let month = -1;
+  let day = 1;
+
+  for (const [mName, mIdx] of Object.entries(MONTH_MAP)) {
+    const regex = new RegExp(`\\b${mName}[a-z]*\\s+(\\d{1,2})\\b`, 'i');
+    const m = lower.match(regex);
+    if (m) {
+      month = mIdx;
+      day = parseInt(m[1], 10);
+      break;
+    }
+    const regexRev = new RegExp(`\\b(\\d{1,2})\\s+${mName}[a-z]*\\b`, 'i');
+    const mRev = lower.match(regexRev);
+    if (mRev) {
+      month = mIdx;
+      day = parseInt(mRev[1], 10);
+      break;
+    }
+  }
+
+  let hours = 12;
+  let minutes = 0;
+  const timeMatch = lower.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i);
+  if (timeMatch) {
+    let h = parseInt(timeMatch[1], 10);
+    const min = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+    const mer = timeMatch[3].toLowerCase();
+    if (mer === 'pm' && h < 12) h += 12;
+    if (mer === 'am' && h === 12) h = 0;
+    hours = h;
+    minutes = min;
+  } else {
+    const time24 = lower.match(/\b(\d{1,2}):(\d{2})\b/);
+    if (time24) {
+      hours = parseInt(time24[1], 10);
+      minutes = parseInt(time24[2], 10);
+    }
+  }
+
+  if (month !== -1) {
+    let year = nowDate.getFullYear();
+    let candidate = new Date(year, month, day, hours, minutes).getTime();
+    if (candidate < now - 1000 * 60 * 60 * 12) {
+      candidate = new Date(year + 1, month, day, hours, minutes).getTime();
+    }
+    return Math.max(0, candidate - now);
+  }
+
+  if (!Number.isNaN(direct)) {
+    return Math.max(0, direct - now);
+  }
+
+  return Number.MAX_SAFE_INTEGER;
+}
+
 export default function ZonedClient({ initialState }: { initialState: ZonedState }) {
   const [state, setState] = useState<ZonedState>(initialState);
   const [activePage, setActivePage] = useState<
@@ -895,10 +975,20 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       ? allPosts
       : allPosts.filter((p) => p.viewerZoneIds.includes(selectedZoneFilter));
 
-  const filteredEvents =
+  const filteredEvents = (
     selectedZoneFilter === 'all'
       ? allEvents
-      : allEvents.filter((ev) => ev.viewerZoneIds.includes(selectedZoneFilter));
+      : allEvents.filter((ev) => ev.viewerZoneIds.includes(selectedZoneFilter))
+  )
+    .slice()
+    .sort((a, b) => {
+      const aGoing = a.rsvps.some((r) => r.user_id === currentUser.id) ? 1 : 0;
+      const bGoing = b.rsvps.some((r) => r.user_id === currentUser.id) ? 1 : 0;
+      if (bGoing !== aGoing) {
+        return bGoing - aGoing;
+      }
+      return parseEventTimestamp(a.event_date) - parseEventTimestamp(b.event_date);
+    });
 
   const activeZoneObj =
     selectedZoneFilter !== 'all' ? zones.find((z) => z.id === selectedZoneFilter) || null : null;
