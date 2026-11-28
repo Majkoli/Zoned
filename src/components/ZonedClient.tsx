@@ -266,6 +266,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [newZoneParentId, setNewZoneParentId] = useState<string>('');
   const [newZoneColor, setNewZoneColor] = useState('#EA580C');
   const [expandedZoneId, setExpandedZoneId] = useState<string | null>(null);
+  const [customizingZoneId, setCustomizingZoneId] = useState<string | null>(null);
+  const [customizeZoneName, setCustomizeZoneName] = useState('');
+  const [customizeZoneColor, setCustomizeZoneColor] = useState('#EA580C');
 
   // Planned Zone Events state
   const [showEventForm, setShowEventForm] = useState(false);
@@ -1129,10 +1132,32 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     );
   };
 
+  const handleSaveCustomizeZone = async (zoneId: string, name: string, color: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    setState((prev) => ({
+      ...prev,
+      zones: (prev.zones || []).map((z) =>
+        z.id === zoneId ? { ...z, name: cleanName, color } : z
+      ),
+    }));
+    setCustomizingZoneId(null);
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_zone', zoneId, name: cleanName, color }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
   const renderZoneCard = (z: ZoneItem, isChild: boolean) => {
     const members = mutuals.filter((m) => z.memberIds.includes(m.id));
     const isExpanded = expandedZoneId === z.id;
+    const isCustomizing = customizingZoneId === z.id;
     const pal = getZonePalette(z.color);
+    const activeEditPal = getZonePalette(isCustomizing ? customizeZoneColor : z.color);
 
     return (
       <div
@@ -1147,56 +1172,38 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           display: 'flex',
           flexDirection: 'column',
           gap: '0.45rem',
+          position: 'relative',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0 }}>
             {isChild && <GitBranch size={12} color="var(--text-muted)" />}
-            <span
+            <button
+              type="button"
+              onClick={() => {
+                if (isCustomizing) {
+                  setCustomizingZoneId(null);
+                } else {
+                  setCustomizingZoneId(z.id);
+                  setCustomizeZoneName(z.name);
+                  setCustomizeZoneColor(pal.hex);
+                }
+              }}
               className="zone-pill"
+              title={`Click to customize ${z.name} (name & color)`}
               style={{
                 background: pal.soft,
                 color: pal.hex,
                 border: `1px solid ${pal.border}`,
+                cursor: 'pointer',
               }}
             >
               <span className="zone-pill-dot" style={{ background: pal.hex }} />
               {z.name}
-            </span>
+            </button>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-            <label
-              title="Choose any accent color for this Zone"
-              style={{
-                width: '20px',
-                height: '20px',
-                borderRadius: '50%',
-                background: pal.hex,
-                border: '2px solid #ffffff',
-                boxShadow: '0 0 0 1px var(--border-strong)',
-                cursor: 'pointer',
-                display: 'inline-block',
-                position: 'relative',
-                overflow: 'hidden',
-                flexShrink: 0,
-              }}
-            >
-              <input
-                type="color"
-                value={pal.hex}
-                onChange={(e) => handleUpdateZoneColor(z.id, e.target.value)}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  opacity: 0,
-                  cursor: 'pointer',
-                  width: '100%',
-                  height: '100%',
-                }}
-              />
-            </label>
-
             <button
               type="button"
               onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
@@ -1236,6 +1243,118 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             )}
           </div>
         </div>
+
+        {/* Pop-out Customize Menu when clicking the Zone badge */}
+        {isCustomizing && (
+          <div
+            style={{
+              marginTop: '0.25rem',
+              padding: '0.7rem',
+              borderRadius: 'var(--radius-md)',
+              background: '#ffffff',
+              border: '1px solid var(--border-strong)',
+              boxShadow: 'var(--shadow-float)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.55rem',
+              zIndex: 40,
+            }}
+          >
+            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Customize Zone
+            </div>
+            <div>
+              <label style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Name
+              </label>
+              <input
+                className="input-field"
+                value={customizeZoneName}
+                onChange={(e) => setCustomizeZoneName(e.target.value)}
+                style={{ marginTop: '0.2rem', padding: '0.38rem 0.6rem', fontSize: '0.78rem' }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Accent Color
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                {QUICK_COLOR_SWATCHES.map((swatch) => {
+                  const isSel = activeEditPal.hex.toLowerCase() === swatch.toLowerCase();
+                  return (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => setCustomizeZoneColor(swatch)}
+                      style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '50%',
+                        background: swatch,
+                        border: isSel ? '2px solid #09090b' : '2px solid #ffffff',
+                        boxShadow: isSel ? '0 0 0 1.5px #09090b' : '0 0 0 1px var(--border-strong)',
+                        cursor: 'pointer',
+                      }}
+                      title={swatch}
+                    />
+                  );
+                })}
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    padding: '0.12rem 0.45rem',
+                    borderRadius: 'var(--radius-pill)',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: '0.68rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                  title="Pick any custom accent color"
+                >
+                  <input
+                    type="color"
+                    value={activeEditPal.hex}
+                    onChange={(e) => setCustomizeZoneColor(e.target.value)}
+                    style={{
+                      width: '15px',
+                      height: '15px',
+                      border: 'none',
+                      padding: 0,
+                      background: 'transparent',
+                      cursor: 'pointer',
+                    }}
+                  />
+                  <span>Custom</span>
+                </label>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem', paddingTop: '0.15rem' }}>
+              <button
+                type="button"
+                onClick={() => setCustomizingZoneId(null)}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '0.22rem 0.55rem', fontSize: '0.72rem' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveCustomizeZone(z.id, customizeZoneName, activeEditPal.hex)}
+                className="btn btn-primary btn-sm"
+                style={{
+                  padding: '0.22rem 0.65rem',
+                  fontSize: '0.72rem',
+                  background: activeEditPal.hex,
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        )}
 
         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
           {members.length > 0 ? members.map((m) => `@${m.username}`).join(', ') : 'No connections assigned yet'}

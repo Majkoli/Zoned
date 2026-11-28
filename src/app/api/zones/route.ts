@@ -102,17 +102,45 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
-    if (action === 'update_zone_color') {
+    if (action === 'update_zone_color' || action === 'update_zone') {
       const zoneId = String(body.zoneId || '').trim();
-      const color = String(body.color || '').trim();
-      if (!zoneId || !color) {
-        return NextResponse.json({ error: 'zoneId and color are required' }, { status: 400 });
+      const color = body.color ? String(body.color).trim() : null;
+      const name = body.name ? String(body.name).trim() : null;
+      if (!zoneId) {
+        return NextResponse.json({ error: 'zoneId is required' }, { status: 400 });
       }
-      db.prepare('UPDATE zones SET color = ? WHERE id = ? AND owner_id = ?').run(
-        color,
-        zoneId,
-        user.id
-      );
+      if (name && color) {
+        const slug =
+          name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'custom';
+        db.prepare('UPDATE zones SET name = ?, slug = ?, color = ? WHERE id = ? AND owner_id = ?').run(
+          name,
+          slug,
+          color,
+          zoneId,
+          user.id
+        );
+      } else if (name) {
+        const slug =
+          name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '') || 'custom';
+        db.prepare('UPDATE zones SET name = ?, slug = ? WHERE id = ? AND owner_id = ?').run(
+          name,
+          slug,
+          zoneId,
+          user.id
+        );
+      } else if (color) {
+        db.prepare('UPDATE zones SET color = ? WHERE id = ? AND owner_id = ?').run(
+          color,
+          zoneId,
+          user.id
+        );
+      }
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
