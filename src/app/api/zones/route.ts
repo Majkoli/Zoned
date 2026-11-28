@@ -102,6 +102,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'update_zone_color') {
+      const zoneId = String(body.zoneId || '').trim();
+      const color = String(body.color || '').trim();
+      if (!zoneId || !color) {
+        return NextResponse.json({ error: 'zoneId and color are required' }, { status: 400 });
+      }
+      db.prepare('UPDATE zones SET color = ? WHERE id = ? AND owner_id = ?').run(
+        color,
+        zoneId,
+        user.id
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     return NextResponse.json({ error: 'Unknown zone action' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Zone operation failed';

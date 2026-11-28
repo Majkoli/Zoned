@@ -171,6 +171,52 @@ export interface ZonedState {
   };
 }
 
+const PRESET_COLOR_MAP: Record<string, string> = {
+  amber: '#EA580C',
+  emerald: '#059669',
+  sky: '#0284C7',
+  rose: '#E11D48',
+  stone: '#52525B',
+};
+
+const QUICK_COLOR_SWATCHES = [
+  '#EA580C',
+  '#059669',
+  '#0284C7',
+  '#E11D48',
+  '#8B5CF6',
+  '#D97706',
+  '#0D9488',
+  '#EC4899',
+];
+
+function getZonePalette(color: string) {
+  const rawHex = PRESET_COLOR_MAP[color] || (color.startsWith('#') ? color : '#EA580C');
+  const clean = rawHex.replace('#', '');
+  const fullHex =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(fullHex, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const dr = Math.max(0, Math.floor(r * 0.84));
+  const dg = Math.max(0, Math.floor(g * 0.84));
+  const db = Math.max(0, Math.floor(b * 0.84));
+  const hoverHex = `#${((1 << 24) + (dr << 16) + (dg << 8) + db).toString(16).slice(1)}`;
+
+  return {
+    hex: `#${fullHex}`,
+    hover: hoverHex,
+    soft: `rgba(${r}, ${g}, ${b}, 0.11)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.30)`,
+  };
+}
+
 function getInitials(name: string) {
   return name
     .replace(/\(.*?\)/g, '')
@@ -218,7 +264,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [showZoneBuilder, setShowZoneBuilder] = useState(false);
   const [newZoneName, setNewZoneName] = useState('');
   const [newZoneParentId, setNewZoneParentId] = useState<string>('');
-  const [newZoneColor, setNewZoneColor] = useState('amber');
+  const [newZoneColor, setNewZoneColor] = useState('#EA580C');
   const [expandedZoneId, setExpandedZoneId] = useState<string | null>(null);
 
   // Planned Zone Events state
@@ -452,16 +498,13 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     if (!newZoneName.trim()) return;
     setErrorBanner(null);
 
-    const parentZone = (state.zones || []).find((z) => z.id === newZoneParentId);
-    const chosenColor = parentZone ? parentZone.color : newZoneColor;
-
     const res = await fetch('/api/zones', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'create_zone',
         name: newZoneName.trim(),
-        color: chosenColor,
+        color: newZoneColor,
         parentZoneId: newZoneParentId || null,
       }),
     });
@@ -473,6 +516,21 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setShowZoneBuilder(false);
     } else {
       setErrorBanner(data.error || 'Could not create zone');
+    }
+  };
+
+  const handleUpdateZoneColor = async (zoneId: string, color: string) => {
+    setState((prev) => ({
+      ...prev,
+      zones: (prev.zones || []).map((z) => (z.id === zoneId ? { ...z, color } : z)),
+    }));
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_zone_color', zoneId, color }),
+    });
+    if (res.ok) {
+      setState(await res.json());
     }
   };
 
@@ -799,7 +857,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   const activeZoneObj =
     selectedZoneFilter !== 'all' ? zones.find((z) => z.id === selectedZoneFilter) || null : null;
-  const activeZoneTheme = activePage === 'home' && activeZoneObj ? activeZoneObj.color : 'default';
+  const activeZonePalette =
+    activePage === 'home' && activeZoneObj ? getZonePalette(activeZoneObj.color) : null;
 
   const unreadPosts = filteredPosts.filter((p) => p.created_at > currentUser.last_seen_post_at);
   const earlierPosts = filteredPosts.filter((p) => p.created_at <= currentUser.last_seen_post_at);
@@ -820,6 +879,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   const formatZoneLabel = (zone: ZoneItem) => {
     return zone.name;
+  };
+
+  const renderZoneBadge = (z: { id: string; name: string; color: string }) => {
+    const fullZone = zones.find((zi) => zi.id === z.id);
+    const pal = getZonePalette(fullZone ? fullZone.color : z.color);
+    return (
+      <span
+        key={z.id}
+        className="zone-pill"
+        style={{
+          background: pal.soft,
+          color: pal.hex,
+          border: `1px solid ${pal.border}`,
+        }}
+      >
+        <span className="zone-pill-dot" style={{ background: pal.hex }} />
+        {fullZone ? formatZoneLabel(fullZone) : z.name}
+      </span>
+    );
   };
 
   const renderPostCard = (post: FeedPost) => {
@@ -857,24 +935,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
           <div className="post-badges">
             {post.isOwnPost
-              ? post.authorTargetZones.map((z) => {
-                  const fullZone = zones.find((zi) => zi.id === z.id);
-                  return (
-                    <span key={z.id} className={`zone-pill ${z.color}`}>
-                      <span className="zone-pill-dot" />
-                      {fullZone ? formatZoneLabel(fullZone) : z.name}
-                    </span>
-                  );
-                })
-              : post.viewerZoneBadges.map((z) => {
-                  const fullZone = zones.find((zi) => zi.id === z.id);
-                  return (
-                    <span key={z.id} className={`zone-pill ${z.color}`}>
-                      <span className="zone-pill-dot" />
-                      {fullZone ? formatZoneLabel(fullZone) : z.name}
-                    </span>
-                  );
-                })}
+              ? post.authorTargetZones.map(renderZoneBadge)
+              : post.viewerZoneBadges.map(renderZoneBadge)}
 
             {post.isOwnPost && (
               <button
@@ -899,7 +961,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
         )}
 
-        <div className="post-actions-bar" style={{ position: 'relative' }}>
+        <div className="post-actions-bar">
           <div className="reaction-group" style={{ flexWrap: 'wrap' }}>
             {visibleEmojis.map((emoji) => {
               const matching = post.reactions.filter((r) => r.emoji === emoji);
@@ -917,47 +979,68 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 </button>
               );
             })}
-            <button
-              id={`more-emojis-${post.id}`}
-              type="button"
-              onClick={() =>
-                setOpenEmojiPickerPostId(isEmojiPickerOpen ? null : post.id)
-              }
-              className="reaction-btn"
-              title="More emojis"
-            >
-              <span>+</span>
-            </button>
-          </div>
 
-          {isEmojiPickerOpen && (
-            <div
-              className="matrix-card"
-              style={{
-                position: 'absolute',
-                bottom: '100%',
-                left: 0,
-                marginBottom: '0.4rem',
-                padding: '0.45rem',
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '0.3rem',
-                zIndex: 30,
-                boxShadow: 'var(--shadow-md)',
-              }}
-            >
-              {extraEmojis.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => handleToggleReaction(post.id, emoji)}
-                  className="reaction-btn"
+            {/* Floating Bubble Popover Anchored to the + Button */}
+            <div style={{ position: 'relative', display: 'inline-flex' }}>
+              <button
+                id={`more-emojis-${post.id}`}
+                type="button"
+                onClick={() =>
+                  setOpenEmojiPickerPostId(isEmojiPickerOpen ? null : post.id)
+                }
+                className="reaction-btn"
+                title="More emojis"
+              >
+                <span>+</span>
+              </button>
+
+              {isEmojiPickerOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: 'calc(100% + 10px)',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    width: '188px',
+                    padding: '0.5rem',
+                    borderRadius: '18px',
+                    background: '#ffffff',
+                    border: '1px solid var(--border-subtle)',
+                    boxShadow: 'var(--shadow-float)',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: '0.3rem',
+                    zIndex: 50,
+                  }}
                 >
-                  <span>{emoji}</span>
-                </button>
-              ))}
+                  {extraEmojis.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => handleToggleReaction(post.id, emoji)}
+                      className="reaction-btn"
+                      style={{ justifyContent: 'center', padding: '0.35rem 0' }}
+                    >
+                      <span>{emoji}</span>
+                    </button>
+                  ))}
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: '-6px',
+                      left: '50%',
+                      transform: 'translateX(-50%) rotate(45deg)',
+                      width: '11px',
+                      height: '11px',
+                      background: '#ffffff',
+                      borderRight: '1px solid var(--border-subtle)',
+                      borderBottom: '1px solid var(--border-subtle)',
+                    }}
+                  />
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
           <button
             id={`toggle-comments-${post.id}`}
@@ -1049,6 +1132,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const renderZoneCard = (z: ZoneItem, isChild: boolean) => {
     const members = mutuals.filter((m) => z.memberIds.includes(m.id));
     const isExpanded = expandedZoneId === z.id;
+    const pal = getZonePalette(z.color);
 
     return (
       <div
@@ -1057,9 +1141,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           padding: '0.65rem 0.75rem',
           marginLeft: isChild ? '1rem' : 0,
           borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-canvas)',
+          background: 'var(--bg-elevated)',
           border: '1px solid var(--border-subtle)',
-          borderLeft: isChild ? '3px solid var(--border-strong)' : '1px solid var(--border-subtle)',
+          borderLeft: isChild ? `3px solid ${pal.hex}` : '1px solid var(--border-subtle)',
           display: 'flex',
           flexDirection: 'column',
           gap: '0.45rem',
@@ -1068,18 +1152,56 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0 }}>
             {isChild && <GitBranch size={12} color="var(--text-muted)" />}
-            <span className={`zone-pill ${z.color}`}>
-              <span className="zone-pill-dot" />
+            <span
+              className="zone-pill"
+              style={{
+                background: pal.soft,
+                color: pal.hex,
+                border: `1px solid ${pal.border}`,
+              }}
+            >
+              <span className="zone-pill-dot" style={{ background: pal.hex }} />
               {z.name}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <label
+              title="Choose any accent color for this Zone"
+              style={{
+                width: '20px',
+                height: '20px',
+                borderRadius: '50%',
+                background: pal.hex,
+                border: '2px solid #ffffff',
+                boxShadow: '0 0 0 1px var(--border-strong)',
+                cursor: 'pointer',
+                display: 'inline-block',
+                position: 'relative',
+                overflow: 'hidden',
+                flexShrink: 0,
+              }}
+            >
+              <input
+                type="color"
+                value={pal.hex}
+                onChange={(e) => handleUpdateZoneColor(z.id, e.target.value)}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  opacity: 0,
+                  cursor: 'pointer',
+                  width: '100%',
+                  height: '100%',
+                }}
+              />
+            </label>
+
             <button
               type="button"
               onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
               className="btn btn-secondary btn-sm"
-              style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem' }}
+              style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem', background: '#ffffff' }}
               title="Assign or remove connections in this Zone"
             >
               {isExpanded ? 'Done' : `People (${members.length})`}
@@ -1090,7 +1212,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 type="button"
                 onClick={() => {
                   setNewZoneParentId(z.id);
-                  setNewZoneColor(z.color);
+                  setNewZoneColor(pal.hex);
                   setShowZoneBuilder(true);
                 }}
                 className="btn btn-ghost btn-sm"
@@ -1152,7 +1274,19 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   return (
     <>
-      <div className="app-shell" data-zone-theme={activeZoneTheme}>
+      <div
+        className="app-shell"
+        style={
+          activeZonePalette
+            ? ({
+                '--accent-primary': activeZonePalette.hex,
+                '--accent-primary-hover': activeZonePalette.hover,
+                '--accent-primary-soft': activeZonePalette.soft,
+                '--accent-border': activeZonePalette.border,
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
         {/* TALL, SKINNY LEFT MENU WITH ICONS (Home, Search, Chat, Notifications, Profile) */}
         <aside className="left-rail">
           <nav className="nav-menu" aria-label="Primary Navigation">
@@ -1281,6 +1415,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   {zones.map((z) => {
                     const count = allPosts.filter((p) => p.viewerZoneIds.includes(z.id)).length;
                     const isSelected = selectedZoneFilter === z.id;
+                    const pal = getZonePalette(z.color);
                     return (
                       <button
                         key={z.id}
@@ -1292,7 +1427,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         <span
                           className="zone-pill-dot"
                           style={{
-                            background: isSelected ? '#ffffff' : `var(--zone-${z.color}-dot)`,
+                            background: isSelected ? '#ffffff' : pal.hex,
                           }}
                         />
                         <span>{formatZoneLabel(z)}</span>
@@ -1351,6 +1486,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     <div className="composer-zone-chips">
                       {zones.map((z) => {
                         const isSelected = selectedPostZones.includes(z.id);
+                        const pal = getZonePalette(z.color);
                         return (
                           <button
                             key={z.id}
@@ -1361,7 +1497,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           >
                             <span
                               className="zone-pill-dot"
-                              style={{ background: `var(--zone-${z.color}-dot)` }}
+                              style={{ background: pal.hex }}
                             />
                             <span>{formatZoneLabel(z)}</span>
                             {isSelected && <Check size={13} color="var(--accent-primary)" />}
@@ -2062,6 +2198,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </span>
                     {zones.map((z) => {
                       const sel = selectedEventZones.includes(z.id);
+                      const pal = getZonePalette(z.color);
                       return (
                         <button
                           key={z.id}
@@ -2076,7 +2213,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         >
                           <span
                             className="zone-pill-dot"
-                            style={{ background: `var(--zone-${z.color}-dot)` }}
+                            style={{ background: pal.hex }}
                           />
                           <span>{formatZoneLabel(z)}</span>
                           {sel && <Check size={10} color="var(--accent-primary)" />}
@@ -2115,7 +2252,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       style={{
                         padding: '0.7rem 0.8rem',
                         borderRadius: 'var(--radius-md)',
-                        background: 'var(--bg-canvas)',
+                        background: 'var(--bg-elevated)',
                         border: '1px solid var(--border-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
@@ -2124,16 +2261,26 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-                          {ev.viewerZoneBadges.map((zb) => (
-                            <span
-                              key={zb.id}
-                              className={`zone-pill ${zb.color}`}
-                              style={{ fontSize: '0.68rem', padding: '0.12rem 0.48rem' }}
-                            >
-                              <span className="zone-pill-dot" />
-                              {zb.name}
-                            </span>
-                          ))}
+                          {ev.viewerZoneBadges.map((zb) => {
+                            const fullZ = zones.find((z) => z.id === zb.id);
+                            const pal = getZonePalette(fullZ ? fullZ.color : zb.color);
+                            return (
+                              <span
+                                key={zb.id}
+                                className="zone-pill"
+                                style={{
+                                  fontSize: '0.68rem',
+                                  padding: '0.12rem 0.48rem',
+                                  background: pal.soft,
+                                  color: pal.hex,
+                                  border: `1px solid ${pal.border}`,
+                                }}
+                              >
+                                <span className="zone-pill-dot" style={{ background: pal.hex }} />
+                                {zb.name}
+                              </span>
+                            );
+                          })}
                         </div>
                         {ev.isOwnEvent && (
                           <button
@@ -2223,7 +2370,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 style={{
                   padding: '0.75rem',
                   borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-canvas)',
+                  background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-strong)',
                   display: 'flex',
                   flexDirection: 'column',
@@ -2257,7 +2404,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       const pid = e.target.value;
                       setNewZoneParentId(pid);
                       const p = zones.find((z) => z.id === pid);
-                      if (p) setNewZoneColor(p.color);
+                      if (p) setNewZoneColor(getZonePalette(p.color).hex);
                     }}
                   >
                     <option value="">None (Entirely new top-level Zone)</option>
@@ -2269,24 +2416,64 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   </select>
                 </div>
 
-                {!newZoneParentId && (
-                  <div>
-                    <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      Color:
-                    </label>
-                    <select
-                      id="custom-zone-color-select"
-                      className="input-field"
-                      value={newZoneColor}
-                      onChange={(e) => setNewZoneColor(e.target.value)}
+                <div>
+                  <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Accent Color:
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                    {QUICK_COLOR_SWATCHES.map((swatch) => {
+                      const isSel = getZonePalette(newZoneColor).hex.toLowerCase() === swatch.toLowerCase();
+                      return (
+                        <button
+                          key={swatch}
+                          type="button"
+                          onClick={() => setNewZoneColor(swatch)}
+                          style={{
+                            width: '22px',
+                            height: '22px',
+                            borderRadius: '50%',
+                            background: swatch,
+                            border: isSel ? '2px solid #09090b' : '2px solid #ffffff',
+                            boxShadow: isSel ? '0 0 0 1.5px #09090b' : '0 0 0 1px var(--border-strong)',
+                            cursor: 'pointer',
+                          }}
+                          title={swatch}
+                        />
+                      );
+                    })}
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        padding: '0.15rem 0.45rem',
+                        borderRadius: 'var(--radius-pill)',
+                        background: '#ffffff',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.7rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                      title="Pick any custom accent color"
                     >
-                      <option value="amber">Amber</option>
-                      <option value="emerald">Green</option>
-                      <option value="sky">Blue</option>
-                      <option value="rose">Rose</option>
-                    </select>
+                      <input
+                        id="custom-zone-color-picker"
+                        type="color"
+                        value={getZonePalette(newZoneColor).hex}
+                        onChange={(e) => setNewZoneColor(e.target.value)}
+                        style={{
+                          width: '16px',
+                          height: '16px',
+                          border: 'none',
+                          padding: 0,
+                          background: 'transparent',
+                          cursor: 'pointer',
+                        }}
+                      />
+                      <span>Custom</span>
+                    </label>
                   </div>
-                )}
+                </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
                   <button
