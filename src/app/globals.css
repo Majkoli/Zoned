@@ -181,8 +181,13 @@ body {
   align-items: start;
 }
 
+.app-shell.no-right-rail {
+  grid-template-columns: 184px minmax(0, 1fr);
+}
+
 @media (max-width: 1040px) {
-  .app-shell {
+  .app-shell,
+  .app-shell.no-right-rail {
     grid-template-columns: 174px minmax(0, 1fr);
   }
   .right-rail {
@@ -191,7 +196,8 @@ body {
 }
 
 @media (max-width: 760px) {
-  .app-shell {
+  .app-shell,
+  .app-shell.no-right-rail {
     grid-template-columns: 1fr;
     padding: 1rem 0.9rem 5.5rem;
   }

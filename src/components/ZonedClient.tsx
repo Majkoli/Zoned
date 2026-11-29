@@ -1728,7 +1728,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   return (
     <>
       <div
-        className="app-shell"
+        className={`app-shell ${activePage !== 'home' ? 'no-right-rail' : ''}`}
         style={
           activeZonePalette
             ? ({
@@ -2246,12 +2246,13 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 {showNewGroupForm && (
                   <form
                     onSubmit={handleCreateGroupChat}
+                    className="anim-pop-in"
                     style={{
                       paddingTop: '0.85rem',
                       borderTop: '1px solid var(--border-subtle)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '0.65rem',
+                      gap: '0.7rem',
                     }}
                   >
                     <input
@@ -2262,26 +2263,104 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       onChange={(e) => setNewGroupName(e.target.value)}
                       required
                     />
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                      {mutuals.map((m) => {
-                        const sel = newGroupMembers.includes(m.id);
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() =>
-                              setNewGroupMembers((prev) =>
-                                sel ? prev.filter((id) => id !== m.id) : [...prev, m.id]
-                              )
-                            }
-                            className={`zone-select-chip ${sel ? 'selected' : ''}`}
-                            style={{ padding: '0.25rem 0.65rem', fontSize: '0.76rem' }}
-                          >
-                            <span>{m.display_name}</span>
-                            {sel && <Check size={12} color="var(--accent-primary)" />}
-                          </button>
-                        );
-                      })}
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 650,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        Invite everyone in a Zone with one click:
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                        {zones.map((z) => {
+                          const zoneMutualIds = mutuals
+                            .filter((m) => z.memberIds.includes(m.id))
+                            .map((m) => m.id);
+                          const allInGroup =
+                            zoneMutualIds.length > 0 &&
+                            zoneMutualIds.every((id) => newGroupMembers.includes(id));
+                          const pal = getZonePalette(z.color);
+                          return (
+                            <button
+                              key={z.id}
+                              id={`invite-zone-${z.slug}`}
+                              type="button"
+                              disabled={zoneMutualIds.length === 0}
+                              onClick={() => {
+                                if (zoneMutualIds.length === 0) return;
+                                setNewGroupMembers((prev) =>
+                                  allInGroup
+                                    ? prev.filter((id) => !zoneMutualIds.includes(id))
+                                    : Array.from(new Set([...prev, ...zoneMutualIds]))
+                                );
+                              }}
+                              className="zone-select-chip"
+                              style={{
+                                padding: '0.28rem 0.72rem',
+                                fontSize: '0.76rem',
+                                background: allInGroup ? pal.hex : pal.soft,
+                                color: allInGroup ? '#ffffff' : pal.hex,
+                                borderColor: allInGroup ? pal.hex : pal.border,
+                                opacity: zoneMutualIds.length === 0 ? 0.5 : 1,
+                              }}
+                              title={
+                                zoneMutualIds.length === 0
+                                  ? `No connections assigned to ${z.name}`
+                                  : `Invite all ${zoneMutualIds.length} people in ${z.name}`
+                              }
+                            >
+                              <span
+                                className="zone-pill-dot"
+                                style={{ background: allInGroup ? '#ffffff' : pal.hex }}
+                              />
+                              <span>
+                                {allInGroup ? 'Invited' : 'Invite'} all {formatZoneLabel(z)} ({zoneMutualIds.length})
+                              </span>
+                              {allInGroup ? (
+                                <Check size={12} color="#ffffff" />
+                              ) : (
+                                <Plus size={12} color={pal.hex} />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                      <span
+                        style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 650,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        People ({newGroupMembers.length} selected):
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                        {mutuals.map((m) => {
+                          const sel = newGroupMembers.includes(m.id);
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                setNewGroupMembers((prev) =>
+                                  sel ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                                )
+                              }
+                              className={`zone-select-chip ${sel ? 'selected' : ''}`}
+                              style={{ padding: '0.25rem 0.65rem', fontSize: '0.76rem' }}
+                            >
+                              <span>{m.display_name}</span>
+                              {sel && <Check size={12} color="var(--accent-primary)" />}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
                       <button
@@ -2681,7 +2760,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           )}
         </main>
 
-        {/* RIGHT RAIL: EVENTS (ABOVE YOUR ZONES) + ZONES & SUB-ZONES BUILDER */}
+        {/* RIGHT RAIL: EVENTS (ABOVE YOUR ZONES) + ZONES & SUB-ZONES BUILDER (ONLY ON HOME PAGE) */}
+        {activePage === 'home' && (
         <aside className="right-rail">
           {/* EVENTS TAB ABOVE YOUR ZONES */}
           <div className="inspector-card">
@@ -3137,6 +3217,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             </div>
           </div>
         </aside>
+        )}
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION */}
