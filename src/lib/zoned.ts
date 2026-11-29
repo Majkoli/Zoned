@@ -504,6 +504,19 @@ export function getFullStateForUser(userId: string) {
     };
   });
 
+  const bookmarks = db
+    .prepare(
+      `SELECT item_type, item_id, created_at
+       FROM user_bookmarks
+       WHERE user_id = ?
+       ORDER BY created_at DESC`
+    )
+    .all(userId) as Array<{
+    item_type: 'post' | 'event';
+    item_id: string;
+    created_at: number;
+  }>;
+
   const totalPostsInSystem = (
     db.prepare('SELECT COUNT(*) as c FROM posts').get() as { c: number }
   ).c;
@@ -526,6 +539,7 @@ export function getFullStateForUser(userId: string) {
     posts,
     events,
     chatThreads,
+    bookmarks,
     stats: {
       visiblePostsCount: posts.length,
       hiddenByZoneOrMutualCount: Math.max(0, totalPostsInSystem - posts.length),

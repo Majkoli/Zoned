@@ -26,6 +26,7 @@ import {
   X,
   ChevronDown,
   ChevronRight,
+  Bookmark,
 } from 'lucide-react';
 
 export interface AccountSummary {
@@ -157,6 +158,12 @@ export interface ZoneEventItem {
   }>;
 }
 
+export interface BookmarkItem {
+  item_type: 'post' | 'event';
+  item_id: string;
+  created_at: number;
+}
+
 export interface ZonedState {
   currentUser: {
     id: string;
@@ -176,6 +183,7 @@ export interface ZonedState {
   posts?: FeedPost[];
   events?: ZoneEventItem[];
   chatThreads?: ChatThreadItem[];
+  bookmarks?: BookmarkItem[];
   stats?: {
     visiblePostsCount: number;
     hiddenByZoneOrMutualCount: number;
@@ -346,9 +354,10 @@ function parseEventTimestamp(dateStr: string): number {
 export default function ZonedClient({ initialState }: { initialState: ZonedState }) {
   const [state, setState] = useState<ZonedState>(initialState);
   const [activePage, setActivePage] = useState<
-    'home' | 'search' | 'chat' | 'notifications' | 'profile'
+    'home' | 'search' | 'chat' | 'notifications' | 'bookmarks' | 'profile'
   >('home');
   const [selectedZoneFilter, setSelectedZoneFilter] = useState<string>('all');
+  const [bookmarkFilter, setBookmarkFilter] = useState<'all' | 'posts' | 'events'>('all');
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -999,6 +1008,34 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     setPendingDeletedEvent(null);
   };
 
+  const isItemBookmarked = (itemType: 'post' | 'event', itemId: string) => {
+    return (state.bookmarks || []).some(
+      (b) => b.item_type === itemType && b.item_id === itemId
+    );
+  };
+
+  const handleToggleBookmark = async (itemType: 'post' | 'event', itemId: string) => {
+    captureFlipPositions();
+    setState((prev) => {
+      const list = prev.bookmarks || [];
+      const exists = list.some((b) => b.item_type === itemType && b.item_id === itemId);
+      return {
+        ...prev,
+        bookmarks: exists
+          ? list.filter((b) => !(b.item_type === itemType && b.item_id === itemId))
+          : [{ item_type: itemType, item_id: itemId, created_at: Date.now() }, ...list],
+      };
+    });
+    const res = await fetch('/api/bookmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_bookmark', itemType, itemId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
   if (!state.currentUser) {
     return (
       <main
@@ -1450,24 +1487,48 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             </div>
           </div>
 
-          <button
-            id={`toggle-comments-${post.id}`}
-            type="button"
-            onClick={() =>
-              setOpenCommentsMap((prev) => ({
-                ...prev,
-                [post.id]: !isCommentsOpen,
-              }))
-            }
-            className="btn btn-ghost btn-sm"
-          >
-            <MessageSquare size={14} />
-            <span>
-              {post.comments.length > 0
-                ? `${post.comments.length} ${post.comments.length === 1 ? 'Reply' : 'Replies'}`
-                : 'Reply'}
-            </span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <button
+              id={`toggle-comments-${post.id}`}
+              type="button"
+              onClick={() =>
+                setOpenCommentsMap((prev) => ({
+                  ...prev,
+                  [post.id]: !isCommentsOpen,
+                }))
+              }
+              className="btn btn-ghost btn-sm"
+            >
+              <MessageSquare size={14} />
+              <span>
+                {post.comments.length > 0
+                  ? `${post.comments.length} ${post.comments.length === 1 ? 'Reply' : 'Replies'}`
+                  : 'Reply'}
+              </span>
+            </button>
+
+            <button
+              id={`bookmark-post-${post.id}`}
+              type="button"
+              onClick={() => handleToggleBookmark('post', post.id)}
+              className="btn btn-ghost btn-sm"
+              style={{
+                color: isItemBookmarked('post', post.id)
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+              }}
+              title={
+                isItemBookmarked('post', post.id)
+                  ? 'Remove from Bookmarks'
+                  : 'Save to Bookmarks'
+              }
+            >
+              <Bookmark
+                size={14}
+                fill={isItemBookmarked('post', post.id) ? 'currentColor' : 'none'}
+              />
+            </button>
+          </div>
         </div>
 
         {isCommentsOpen && (
@@ -1799,6 +1860,286 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     );
   };
 
+  const renderEventCard = (ev: ZoneEventItem) => {
+    const isGoing = ev.rsvps.some((r) => r.user_id === currentUser.id);
+    const isExpanded = Boolean(expandedEventIds[ev.id]);
+    const isSaved = isItemBookmarked('event', ev.id);
+    const toggleExpand = () =>
+      setExpandedEventIds((prev) => ({
+        ...prev,
+        [ev.id]: !prev[ev.id],
+      }));
+
+    return (
+      <div
+        key={ev.id}
+        data-flip-id={`event-${ev.id}`}
+        className="anim-slide-in"
+        style={{
+          padding: '0.7rem 0.8rem',
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--bg-elevated)',
+          border: isExpanded
+            ? '1px solid var(--border-strong)'
+            : '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.4rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+            {ev.viewerZoneBadges.map((zb) => {
+              const fullZ = zones.find((z) => z.id === zb.id);
+              const pal = getZonePalette(fullZ ? fullZ.color : zb.color);
+              return (
+                <span
+                  key={zb.id}
+                  className="zone-pill"
+                  style={{
+                    fontSize: '0.68rem',
+                    padding: '0.12rem 0.48rem',
+                    background: pal.soft,
+                    color: pal.hex,
+                    border: `1px solid ${pal.border}`,
+                  }}
+                >
+                  <span className="zone-pill-dot" style={{ background: pal.hex }} />
+                  {zb.name}
+                </span>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+            <button
+              id={`bookmark-event-${ev.id}`}
+              type="button"
+              onClick={() => handleToggleBookmark('event', ev.id)}
+              className="btn btn-ghost btn-sm"
+              style={{
+                padding: '0.12rem 0.28rem',
+                color: isSaved ? 'var(--accent-primary)' : 'var(--text-secondary)',
+              }}
+              title={isSaved ? 'Remove event from Bookmarks' : 'Save event to Bookmarks'}
+            >
+              <Bookmark size={12} fill={isSaved ? 'currentColor' : 'none'} />
+            </button>
+            {ev.isOwnEvent && (
+              <button
+                type="button"
+                onClick={() => handleDeleteEvent(ev.id)}
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '0.12rem 0.28rem' }}
+                title="Delete event"
+              >
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={toggleExpand}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleExpand();
+            }
+          }}
+          style={{
+            cursor: 'pointer',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.25rem',
+          }}
+          title={isExpanded ? 'Click to collapse event details' : 'Click to expand description & people going'}
+        >
+          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+            {ev.title}
+          </div>
+
+          <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
+            {ev.event_date}
+          </div>
+
+          {ev.location && (
+            <div
+              style={{
+                fontSize: '0.74rem',
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.25rem',
+              }}
+            >
+              <MapPin size={11} />
+              <span>{ev.location}</span>
+            </div>
+          )}
+
+          {!isExpanded && ev.description && (
+            <div
+              style={{
+                fontSize: '0.74rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.4,
+                marginTop: '0.1rem',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {ev.description}
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingTop: '0.35rem',
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={toggleExpand}
+            style={{
+              background: 'none',
+              border: 'none',
+              padding: '0.1rem 0',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+            }}
+            title="See everyone going to this event"
+          >
+            <span>
+              {ev.rsvps.length} going · @{ev.creator_username}
+            </span>
+            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+              {isExpanded ? '▴' : '▾'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleEventRsvp(ev.id)}
+            className={`btn btn-sm ${isGoing ? 'btn-secondary' : 'btn-primary'}`}
+            style={{ padding: '0.18rem 0.52rem', fontSize: '0.72rem' }}
+          >
+            {isGoing ? 'Going ✓' : 'Join'}
+          </button>
+        </div>
+
+        {isExpanded && (
+          <div
+            className="anim-slide-in"
+            style={{
+              marginTop: '0.15rem',
+              padding: '0.55rem 0.65rem',
+              borderRadius: 'var(--radius-sm)',
+              background: '#ffffff',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.45rem',
+            }}
+          >
+            {ev.description && (
+              <div
+                style={{
+                  fontSize: '0.74rem',
+                  color: 'var(--text-primary)',
+                  lineHeight: 1.45,
+                  paddingBottom: '0.4rem',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {ev.description}
+              </div>
+            )}
+
+            <div
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                color: 'var(--text-muted)',
+              }}
+            >
+              Going ({ev.rsvps.length})
+            </div>
+
+            {ev.rsvps.length === 0 ? (
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                No one has joined yet.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                {ev.rsvps.map((person) => {
+                  const knownAcc = state.allAccounts?.find(
+                    (a) => a.id === person.user_id
+                  );
+                  const avColor =
+                    person.avatar_color ||
+                    knownAcc?.avatar_color ||
+                    '#09090b';
+                  return (
+                    <div
+                      key={person.user_id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        fontSize: '0.75rem',
+                      }}
+                    >
+                      <div
+                        className="avatar-circle sm"
+                        style={{
+                          width: '22px',
+                          height: '22px',
+                          fontSize: '0.62rem',
+                          backgroundColor: avColor,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {getInitials(person.display_name)}
+                      </div>
+                      <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
+                        {person.display_name.replace(' (You)', '')}
+                      </span>
+                      <span
+                        style={{
+                          color: 'var(--text-muted)',
+                          fontFamily: 'var(--font-mono), monospace',
+                          fontSize: '0.7rem',
+                        }}
+                      >
+                        @{person.username}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
       <div
@@ -1814,7 +2155,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             : undefined
         }
       >
-        {/* TALL, SKINNY LEFT MENU WITH ICONS (Home, Search, Chat, Notifications, Profile) */}
+        {/* TALL, SKINNY LEFT MENU WITH ICONS (Home, Search, Chat, Notifications, Bookmarks, Profile) */}
         <aside className="left-rail">
           <nav className="nav-menu" aria-label="Primary Navigation">
             <button
@@ -1872,6 +2213,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 )}
               </span>
               <span>Notifications</span>
+            </button>
+
+            <button
+              id="nav-bookmarks-btn"
+              type="button"
+              onClick={() => setActivePage('bookmarks')}
+              className={`nav-btn ${activePage === 'bookmarks' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <Bookmark size={24} strokeWidth={activePage === 'bookmarks' ? 2.5 : 2} />
+              </span>
+              <span>Bookmarks</span>
             </button>
 
             <button
@@ -2832,6 +3185,134 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               )}
             </>
           )}
+
+          {/* PAGE 6: BOOKMARKS (Saved Posts & Events) */}
+          {activePage === 'bookmarks' && (() => {
+            const bookmarkedPosts = allPosts.filter((p) => isItemBookmarked('post', p.id));
+            const bookmarkedEvents = allEvents.filter((ev) => isItemBookmarked('event', ev.id));
+            const totalSavedCount = bookmarkedPosts.length + bookmarkedEvents.length;
+            const showEvents = bookmarkFilter === 'all' || bookmarkFilter === 'events';
+            const showPosts = bookmarkFilter === 'all' || bookmarkFilter === 'posts';
+
+            return (
+              <>
+                <section className="stream-header-card">
+                  <div className="stream-title-row">
+                    <h1 className="stream-h1">Bookmarks</h1>
+                  </div>
+                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                    Saved posts, events, and moments from your Zones.
+                  </p>
+
+                  <div className="zone-filter-tabs" role="tablist" aria-label="Filter bookmarks">
+                    <button
+                      id="filter-bookmarks-all"
+                      type="button"
+                      onClick={() => setBookmarkFilter('all')}
+                      className={`zone-tab ${bookmarkFilter === 'all' ? 'active' : ''}`}
+                    >
+                      <span>All</span>
+                      <span className="zone-tab-count">{totalSavedCount}</span>
+                    </button>
+                    <button
+                      id="filter-bookmarks-posts"
+                      type="button"
+                      onClick={() => setBookmarkFilter('posts')}
+                      className={`zone-tab ${bookmarkFilter === 'posts' ? 'active' : ''}`}
+                    >
+                      <span>Posts</span>
+                      <span className="zone-tab-count">{bookmarkedPosts.length}</span>
+                    </button>
+                    <button
+                      id="filter-bookmarks-events"
+                      type="button"
+                      onClick={() => setBookmarkFilter('events')}
+                      className={`zone-tab ${bookmarkFilter === 'events' ? 'active' : ''}`}
+                    >
+                      <span>Events</span>
+                      <span className="zone-tab-count">{bookmarkedEvents.length}</span>
+                    </button>
+                  </div>
+                </section>
+
+                {totalSavedCount === 0 ? (
+                  <section
+                    className="matrix-card"
+                    style={{
+                      padding: '2.25rem 1.5rem',
+                      textAlign: 'center',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <Bookmark size={28} color="var(--text-muted)" />
+                    <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-primary)' }}>
+                      No bookmarks saved yet
+                    </div>
+                    <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: '360px' }}>
+                      Tap the bookmark icon on any post or planned event to save it here for quick access.
+                    </p>
+                  </section>
+                ) : (
+                  <>
+                    {showEvents && bookmarkedEvents.length > 0 && (
+                      <>
+                        <div
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.06em',
+                            color: 'var(--text-muted)',
+                            padding: '0.25rem 0.25rem 0',
+                          }}
+                        >
+                          Saved Events ({bookmarkedEvents.length})
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                          {bookmarkedEvents.map(renderEventCard)}
+                        </div>
+                      </>
+                    )}
+
+                    {showEvents && bookmarkFilter === 'events' && bookmarkedEvents.length === 0 && (
+                      <section className="matrix-card">
+                        <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                          You haven&apos;t bookmarked any events yet.
+                        </p>
+                      </section>
+                    )}
+
+                    {showPosts && bookmarkedPosts.length > 0 && (
+                      <>
+                        <div
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.06em',
+                            color: 'var(--text-muted)',
+                            padding: '0.25rem 0.25rem 0',
+                          }}
+                        >
+                          Saved Posts ({bookmarkedPosts.length})
+                        </div>
+                        {bookmarkedPosts.map(renderPostCard)}
+                      </>
+                    )}
+
+                    {showPosts && bookmarkFilter === 'posts' && bookmarkedPosts.length === 0 && (
+                      <section className="matrix-card">
+                        <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                          You haven&apos;t bookmarked any posts yet.
+                        </p>
+                      </section>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
         </main>
 
         {/* RIGHT RAIL: EVENTS (ABOVE YOUR ZONES) + ZONES & SUB-ZONES BUILDER (ONLY ON HOME PAGE) */}
@@ -3058,269 +3539,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                {filteredEvents.map((ev) => {
-                  const isGoing = ev.rsvps.some((r) => r.user_id === currentUser.id);
-                  const isExpanded = Boolean(expandedEventIds[ev.id]);
-                  const toggleExpand = () =>
-                    setExpandedEventIds((prev) => ({
-                      ...prev,
-                      [ev.id]: !prev[ev.id],
-                    }));
-
-                  return (
-                    <div
-                      key={ev.id}
-                      data-flip-id={`event-${ev.id}`}
-                      className="anim-slide-in"
-                      style={{
-                        padding: '0.7rem 0.8rem',
-                        borderRadius: 'var(--radius-md)',
-                        background: 'var(--bg-elevated)',
-                        border: isExpanded
-                          ? '1px solid var(--border-strong)'
-                          : '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.4rem',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-                          {ev.viewerZoneBadges.map((zb) => {
-                            const fullZ = zones.find((z) => z.id === zb.id);
-                            const pal = getZonePalette(fullZ ? fullZ.color : zb.color);
-                            return (
-                              <span
-                                key={zb.id}
-                                className="zone-pill"
-                                style={{
-                                  fontSize: '0.68rem',
-                                  padding: '0.12rem 0.48rem',
-                                  background: pal.soft,
-                                  color: pal.hex,
-                                  border: `1px solid ${pal.border}`,
-                                }}
-                              >
-                                <span className="zone-pill-dot" style={{ background: pal.hex }} />
-                                {zb.name}
-                              </span>
-                            );
-                          })}
-                        </div>
-                        {ev.isOwnEvent && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEvent(ev.id)}
-                            className="btn btn-ghost btn-sm"
-                            style={{ padding: '0.12rem 0.28rem' }}
-                            title="Delete event"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
-                      </div>
-
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        onClick={toggleExpand}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            toggleExpand();
-                          }
-                        }}
-                        style={{
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.25rem',
-                        }}
-                        title={isExpanded ? 'Click to collapse event details' : 'Click to expand description & people going'}
-                      >
-                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                          {ev.title}
-                        </div>
-
-                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
-                          {ev.event_date}
-                        </div>
-
-                        {ev.location && (
-                          <div
-                            style={{
-                              fontSize: '0.74rem',
-                              color: 'var(--text-secondary)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.25rem',
-                            }}
-                          >
-                            <MapPin size={11} />
-                            <span>{ev.location}</span>
-                          </div>
-                        )}
-
-                        {!isExpanded && ev.description && (
-                          <div
-                            style={{
-                              fontSize: '0.74rem',
-                              color: 'var(--text-secondary)',
-                              lineHeight: 1.4,
-                              marginTop: '0.1rem',
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {ev.description}
-                          </div>
-                        )}
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          paddingTop: '0.35rem',
-                          borderTop: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={toggleExpand}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            padding: '0.1rem 0',
-                            fontSize: '0.72rem',
-                            fontWeight: 600,
-                            color: 'var(--text-secondary)',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.25rem',
-                          }}
-                          title="See everyone going to this event"
-                        >
-                          <span>
-                            {ev.rsvps.length} going · @{ev.creator_username}
-                          </span>
-                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                            {isExpanded ? '▴' : '▾'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleEventRsvp(ev.id)}
-                          className={`btn btn-sm ${isGoing ? 'btn-secondary' : 'btn-primary'}`}
-                          style={{ padding: '0.18rem 0.52rem', fontSize: '0.72rem' }}
-                        >
-                          {isGoing ? 'Going ✓' : 'Join'}
-                        </button>
-                      </div>
-
-                      {isExpanded && (
-                        <div
-                          className="anim-slide-in"
-                          style={{
-                            marginTop: '0.15rem',
-                            padding: '0.55rem 0.65rem',
-                            borderRadius: 'var(--radius-sm)',
-                            background: '#ffffff',
-                            border: '1px solid var(--border-subtle)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '0.45rem',
-                          }}
-                        >
-                          {ev.description && (
-                            <div
-                              style={{
-                                fontSize: '0.74rem',
-                                color: 'var(--text-primary)',
-                                lineHeight: 1.45,
-                                paddingBottom: '0.4rem',
-                                borderBottom: '1px solid var(--border-subtle)',
-                                whiteSpace: 'pre-wrap',
-                              }}
-                            >
-                              {ev.description}
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              fontSize: '0.68rem',
-                              fontWeight: 700,
-                              textTransform: 'uppercase',
-                              letterSpacing: '0.04em',
-                              color: 'var(--text-muted)',
-                            }}
-                          >
-                            Going ({ev.rsvps.length})
-                          </div>
-
-                          {ev.rsvps.length === 0 ? (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                              No one has joined yet.
-                            </div>
-                          ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                              {ev.rsvps.map((person) => {
-                                const knownAcc = state.allAccounts?.find(
-                                  (a) => a.id === person.user_id
-                                );
-                                const avColor =
-                                  person.avatar_color ||
-                                  knownAcc?.avatar_color ||
-                                  '#09090b';
-                                return (
-                                  <div
-                                    key={person.user_id}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '0.45rem',
-                                      fontSize: '0.75rem',
-                                    }}
-                                  >
-                                    <div
-                                      className="avatar-circle sm"
-                                      style={{
-                                        width: '22px',
-                                        height: '22px',
-                                        fontSize: '0.62rem',
-                                        backgroundColor: avColor,
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      {getInitials(person.display_name)}
-                                    </div>
-                                    <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
-                                      {person.display_name.replace(' (You)', '')}
-                                    </span>
-                                    <span
-                                      style={{
-                                        color: 'var(--text-muted)',
-                                        fontFamily: 'var(--font-mono), monospace',
-                                        fontSize: '0.7rem',
-                                      }}
-                                    >
-                                      @{person.username}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                {filteredEvents.map(renderEventCard)}
               </div>
             )}
               </>
@@ -3676,6 +3895,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         >
           <Bell size={16} />
           <span>Notifications</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('bookmarks')}
+          className={`btn ${activePage === 'bookmarks' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <Bookmark size={16} />
+          <span>Bookmarks</span>
         </button>
         <button
           type="button"
