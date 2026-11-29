@@ -24,6 +24,8 @@ import {
   MapPin,
   LogOut,
   X,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 export interface AccountSummary {
@@ -383,6 +385,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     key: number;
   } | null>(null);
   const deleteZoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isEventsMenuFolded, setIsEventsMenuFolded] = useState(false);
+  const [isZonesMenuFolded, setIsZonesMenuFolded] = useState(false);
 
   // Planned Zone Events state
   const [showEventForm, setShowEventForm] = useState(false);
@@ -2836,14 +2840,37 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {/* EVENTS TAB ABOVE YOUR ZONES */}
           <div className="inspector-card">
             <div className="inspector-title">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+              <button
+                id="toggle-fold-events-btn"
+                type="button"
+                onClick={() => setIsEventsMenuFolded((v) => !v)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  font: 'inherit',
+                  color: 'inherit',
+                  textTransform: 'inherit',
+                  letterSpacing: 'inherit',
+                }}
+                title={isEventsMenuFolded ? 'Expand Events menu' : 'Fold Events menu'}
+              >
+                {isEventsMenuFolded ? (
+                  <ChevronRight size={15} color="var(--text-secondary)" />
+                ) : (
+                  <ChevronDown size={15} color="var(--text-secondary)" />
+                )}
                 <Calendar size={14} color="var(--accent-primary)" />
                 <span>
                   {selectedZoneFilter === 'all'
                     ? `Events (${filteredEvents.length})`
                     : `${zones.find((z) => z.id === selectedZoneFilter)?.name || 'Zone'} Events (${filteredEvents.length})`}
                 </span>
-              </span>
+              </button>
 
               <button
                 id="toggle-new-event-btn"
@@ -2854,6 +2881,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   } else if (zones[0]) {
                     setSelectedEventZones([zones[0].id]);
                   }
+                  setIsEventsMenuFolded(false);
                   setShowEventForm((v) => !v);
                 }}
                 className="btn btn-secondary btn-sm"
@@ -2864,6 +2892,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             </div>
 
+            {!isEventsMenuFolded && (
+              <>
             {pendingDeletedEvent && (
               <div
                 key={pendingDeletedEvent.key}
@@ -3293,16 +3323,44 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 })}
               </div>
             )}
+              </>
+            )}
           </div>
 
           <div className="inspector-card">
             <div className="inspector-title">
-              <span>Your Zones</span>
+              <button
+                id="toggle-fold-zones-btn"
+                type="button"
+                onClick={() => setIsZonesMenuFolded((v) => !v)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  font: 'inherit',
+                  color: 'inherit',
+                  textTransform: 'inherit',
+                  letterSpacing: 'inherit',
+                }}
+                title={isZonesMenuFolded ? 'Expand Your Zones menu' : 'Fold Your Zones menu'}
+              >
+                {isZonesMenuFolded ? (
+                  <ChevronRight size={15} color="var(--text-secondary)" />
+                ) : (
+                  <ChevronDown size={15} color="var(--text-secondary)" />
+                )}
+                <span>Your Zones ({zones.length})</span>
+              </button>
               <button
                 id="toggle-zone-builder-btn"
                 type="button"
                 onClick={() => {
                   setNewZoneParentId('');
+                  setIsZonesMenuFolded(false);
                   setShowZoneBuilder((v) => !v);
                 }}
                 className="btn btn-secondary btn-sm"
@@ -3313,6 +3371,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             </div>
 
+            {!isZonesMenuFolded && (
+              <>
             {pendingDeletedZone && (
               <div
                 key={pendingDeletedZone.key}
@@ -3521,6 +3581,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 );
               })}
             </div>
+              </>
+            )}
           </div>
         </aside>
         )}
