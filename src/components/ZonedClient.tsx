@@ -305,8 +305,8 @@ function getZonePalette(color: string) {
   return {
     hex: `#${fullHex}`,
     hover: hoverHex,
-    soft: `rgba(${r}, ${g}, ${b}, 0.11)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.30)`,
+    soft: `rgba(${r}, ${g}, ${b}, 0.14)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.42)`,
   };
 }
 
@@ -2948,7 +2948,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   return (
     <>
       <div
-        className={`app-shell ${activePage !== 'home' ? 'no-right-rail' : ''}`}
+        className={`app-shell ${activePage !== 'home' ? 'no-right-rail' : ''} ${
+          activeZonePalette ? 'zone-accent-active' : ''
+        }`}
         style={
           activeZonePalette
             ? ({
@@ -3076,20 +3078,42 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {/* PAGE 1: HOME (Main Feed) */}
           {activePage === 'home' && (
             <>
-              <section
-                className="stream-header-card"
-                style={{
-                  borderColor: activeZoneObj ? 'var(--accent-border)' : 'var(--border-subtle)',
-                  borderTop: activeZoneObj ? '3px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
-                }}
-              >
+              <section className="stream-header-card">
                 <div className="stream-title-row">
-                  <h1
-                    className="stream-h1"
-                    style={{ color: activeZoneObj ? 'var(--accent-primary)' : 'var(--text-primary)' }}
-                  >
-                    {activeZoneObj ? activeZoneObj.name : 'Home'}
-                  </h1>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                    {activeZoneObj && (
+                      <span
+                        style={{
+                          width: '12px',
+                          height: '12px',
+                          borderRadius: '50%',
+                          background: 'var(--accent-primary)',
+                          boxShadow: '0 0 0 4px var(--accent-primary-soft)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <h1
+                      className="stream-h1"
+                      style={{ color: activeZoneObj ? 'var(--accent-primary)' : 'var(--text-primary)' }}
+                    >
+                      {activeZoneObj ? activeZoneObj.name : 'Home'}
+                    </h1>
+                  </div>
+                  {activeZoneObj && (
+                    <span
+                      className="zone-pill"
+                      style={{
+                        background: 'var(--accent-primary)',
+                        color: '#ffffff',
+                        padding: '0.24rem 0.7rem',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      Viewing {activeZoneObj.name} Zone
+                    </span>
+                  )}
                 </div>
 
                 <div className="zone-filter-tabs" role="tablist" aria-label="Filter feed by Zone">
@@ -4668,6 +4692,49 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
         </div>
       )}
+
+      {/* PERMANENT BOTTOM-LEFT ZONED LOGO (ON EVERY LOGGED-IN PAGE) */}
+      <button
+        id="permanent-bottom-left-logo"
+        type="button"
+        onClick={() => setActivePage('home')}
+        className={`permanent-corner-logo ${activeZonePalette ? 'zone-accent-active' : ''}`}
+        style={
+          activeZonePalette
+            ? ({
+                '--accent-primary': activeZonePalette.hex,
+                '--accent-primary-soft': activeZonePalette.soft,
+                '--accent-border': activeZonePalette.border,
+              } as React.CSSProperties)
+            : undefined
+        }
+        title="Zoned — Go to Home"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/zoned_logo.jpg"
+          alt="Zoned Logo"
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '9px',
+            objectFit: 'cover',
+            border: '1px solid var(--border-subtle)',
+            flexShrink: 0,
+          }}
+        />
+        <span
+          style={{
+            fontFamily: 'var(--font-serif), Georgia, serif',
+            fontSize: '1.18rem',
+            fontWeight: 700,
+            letterSpacing: '-0.025em',
+            color: activeZonePalette ? activeZonePalette.hex : 'var(--text-primary)',
+          }}
+        >
+          Zoned
+        </span>
+      </button>
 
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav className="mobile-nav" aria-label="Mobile Navigation">
