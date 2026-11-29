@@ -1136,6 +1136,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
+  const handleRejectEvent = async (eventId: string) => {
+    captureFlipPositions();
+    setState((prev) => ({
+      ...prev,
+      events: (prev.events || []).filter((ev) => ev.id !== eventId),
+      bookmarks: (prev.bookmarks || []).filter(
+        (b) => !(b.item_type === 'event' && b.item_id === eventId)
+      ),
+    }));
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reject_event', eventId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
   const commitEventDeletion = async (eventId: string) => {
     const res = await fetch('/api/events', {
       method: 'POST',
@@ -1495,7 +1514,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     );
   };
 
-  const renderPostCard = (post: FeedPost) => {
+  const renderPostCard = (post: FeedPost, options?: { compact?: boolean }) => {
+    const isCompact = Boolean(options?.compact);
     const isCommentsOpen = openCommentsMap[post.id] || post.comments.length > 0;
     const primaryEmojis = ['❤️', '😂', '🔥', '👏', '😮', '😢', '🎉', '☕'];
     const extraEmojis = ['💯', '🙌', '😍', '🤔', '🥳', '✨', '🤝', '🫡'];
@@ -1515,14 +1535,32 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         id={`post-card-${post.id}`}
         data-flip-id={`post-${post.id}`}
         className="post-card anim-slide-in"
+        style={
+          isCompact
+            ? {
+                padding: '0.9rem 1.05rem',
+                gap: '0.6rem',
+                maxWidth: '580px',
+              }
+            : undefined
+        }
       >
         <div className="post-header">
           <div className="post-author-group">
-            <div className="avatar-circle" style={{ backgroundColor: post.author_avatar_color }}>
+            <div
+              className="avatar-circle"
+              style={{
+                backgroundColor: post.author_avatar_color,
+                ...(isCompact ? { width: '32px', height: '32px', fontSize: '0.74rem' } : {}),
+              }}
+            >
               {getInitials(post.author_display_name)}
             </div>
             <div>
-              <div className="post-author-name">
+              <div
+                className="post-author-name"
+                style={isCompact ? { fontSize: '0.88rem' } : undefined}
+              >
                 <span>{post.author_display_name.replace(' (You)', '')}</span>
               </div>
               <div className="post-meta-line">
@@ -1570,12 +1608,28 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
         </div>
 
-        {post.content && <p className="post-body">{post.content}</p>}
+        {post.content && (
+          <p
+            className="post-body"
+            style={isCompact ? { fontSize: '0.86rem', lineHeight: 1.48 } : undefined}
+          >
+            {post.content}
+          </p>
+        )}
 
         {post.image_url && (
           <div className="post-image-wrap">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={post.image_url} alt="Post attachment" className="post-image" />
+            <img
+              src={post.image_url}
+              alt="Post attachment"
+              className="post-image"
+              style={
+                isCompact
+                  ? { maxHeight: '240px', objectFit: 'cover' }
+                  : undefined
+              }
+            />
           </div>
         )}
 
@@ -1587,7 +1641,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               playsInline
               style={{
                 width: '100%',
-                maxHeight: '430px',
+                maxHeight: isCompact ? '240px' : '430px',
                 display: 'block',
                 background: '#09090b',
               }}
@@ -2619,14 +2673,32 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               {isExpanded ? '▴' : '▾'}
             </span>
           </button>
-          <button
-            type="button"
-            onClick={() => handleToggleEventRsvp(ev.id)}
-            className={`btn btn-sm ${isGoing ? 'btn-secondary' : 'btn-primary'}`}
-            style={{ padding: '0.18rem 0.52rem', fontSize: '0.72rem' }}
-          >
-            {isGoing ? 'Going ✓' : 'Join'}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            {!ev.isOwnEvent && (
+              <button
+                id={`reject-event-${ev.id}`}
+                type="button"
+                onClick={() => handleRejectEvent(ev.id)}
+                className="btn btn-ghost btn-sm"
+                style={{
+                  padding: '0.18rem 0.45rem',
+                  fontSize: '0.7rem',
+                  color: 'var(--text-muted)',
+                }}
+                title="Permanently reject and hide this event"
+              >
+                Reject
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleToggleEventRsvp(ev.id)}
+              className={`btn btn-sm ${isGoing ? 'btn-secondary' : 'btn-primary'}`}
+              style={{ padding: '0.18rem 0.52rem', fontSize: '0.72rem' }}
+            >
+              {isGoing ? 'Going ✓' : 'Join'}
+            </button>
+          </div>
         </div>
 
         {isExpanded && (
@@ -3260,7 +3332,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 </form>
               </section>
 
-              {unreadPosts.map(renderPostCard)}
+              {unreadPosts.map((p) => renderPostCard(p))}
 
               <div id="caught-up-boundary" className="caught-up-divider">
                 <div className="caught-up-icon">
@@ -3281,7 +3353,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 )}
               </div>
 
-              {earlierPosts.map(renderPostCard)}
+              {earlierPosts.map((p) => renderPostCard(p))}
             </>
           )}
 
@@ -3914,7 +3986,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   </p>
                 </section>
               ) : (
-                myOwnPosts.map(renderPostCard)
+                myOwnPosts.map((p) => renderPostCard(p))
               )}
             </>
           )}
@@ -4030,7 +4102,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         >
                           Saved Posts ({bookmarkedPosts.length})
                         </div>
-                        {bookmarkedPosts.map(renderPostCard)}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                          {bookmarkedPosts.map((p) => renderPostCard(p, { compact: true }))}
+                        </div>
                       </>
                     )}
 

@@ -108,6 +108,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'reject_event') {
+      const eventId = String(body.eventId || '');
+      db.prepare(
+        'INSERT OR IGNORE INTO zone_event_rejections (event_id, user_id, created_at) VALUES (?, ?, ?)'
+      ).run(eventId, user.id, now);
+      db.prepare('DELETE FROM zone_event_rsvps WHERE event_id = ? AND user_id = ?').run(
+        eventId,
+        user.id
+      );
+      db.prepare(
+        "DELETE FROM user_bookmarks WHERE user_id = ? AND item_type = 'event' AND item_id = ?"
+      ).run(user.id, eventId);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'delete_event') {
       const eventId = String(body.eventId || '');
       db.prepare('DELETE FROM zone_events WHERE id = ? AND creator_id = ?').run(eventId, user.id);

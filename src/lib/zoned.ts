@@ -434,7 +434,7 @@ export function getFullStateForUser(userId: string) {
     };
   });
 
-  // Load Planned Zone Events visible to currentUser (same strict mutual + Zone membership check as posts)
+  // Load Planned Zone Events visible to currentUser (same strict mutual + Zone membership check as posts, excluding rejected events)
   const rawEvents = db
     .prepare(
       `SELECT DISTINCT
@@ -450,25 +450,31 @@ export function getFullStateForUser(userId: string) {
          u.avatar_color as creator_avatar_color
        FROM zone_events e
        JOIN users u ON u.id = e.creator_id
-       WHERE e.creator_id = ?
-          OR (
-            EXISTS (
-              SELECT 1 FROM follows f1
-              WHERE f1.follower_id = ? AND f1.following_id = e.creator_id
-            )
-            AND EXISTS (
-              SELECT 1 FROM follows f2
-              WHERE f2.follower_id = e.creator_id AND f2.following_id = ?
-            )
-            AND EXISTS (
-              SELECT 1 FROM zone_event_zones ez
-              JOIN zone_members zm ON zm.zone_id = ez.zone_id
-              WHERE ez.event_id = e.id AND zm.member_user_id = ?
-            )
-          )
+       WHERE NOT EXISTS (
+         SELECT 1 FROM zone_event_rejections er
+         WHERE er.event_id = e.id AND er.user_id = ?
+       )
+         AND (
+           e.creator_id = ?
+           OR (
+             EXISTS (
+               SELECT 1 FROM follows f1
+               WHERE f1.follower_id = ? AND f1.following_id = e.creator_id
+             )
+             AND EXISTS (
+               SELECT 1 FROM follows f2
+               WHERE f2.follower_id = e.creator_id AND f2.following_id = ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM zone_event_zones ez
+               JOIN zone_members zm ON zm.zone_id = ez.zone_id
+               WHERE ez.event_id = e.id AND zm.member_user_id = ?
+             )
+           )
+         )
        ORDER BY e.created_at ASC`
     )
-    .all(userId, userId, userId, userId) as Array<{
+    .all(userId, userId, userId, userId, userId) as Array<{
     id: string;
     creator_id: string;
     title: string;
