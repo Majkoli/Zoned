@@ -369,6 +369,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [customizingZoneId, setCustomizingZoneId] = useState<string | null>(null);
   const [customizeZoneName, setCustomizeZoneName] = useState('');
   const [customizeZoneColor, setCustomizeZoneColor] = useState('#EA580C');
+  const [pendingDeletedZone, setPendingDeletedZone] = useState<{
+    zone: ZoneItem;
+    index: number;
+    childZoneIds: string[];
+    wasSelectedFilter: boolean;
+    key: number;
+  } | null>(null);
+  const deleteZoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Planned Zone Events state
   const [showEventForm, setShowEventForm] = useState(false);
@@ -702,7 +710,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
-  const handleDeleteZone = async (zoneId: string) => {
+  const commitZoneDeletion = async (zoneId: string) => {
     const res = await fetch('/api/zones', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -710,8 +718,82 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     });
     if (res.ok) {
       setState(await res.json());
-      if (selectedZoneFilter === zoneId) setSelectedZoneFilter('all');
     }
+  };
+
+  const handleDeleteZone = (zoneId: string) => {
+    const currentZones = state.zones || [];
+    if (currentZones.length <= 1) return;
+    const index = currentZones.findIndex((z) => z.id === zoneId);
+    if (index === -1) return;
+    const targetZone = currentZones[index];
+
+    if (deleteZoneTimerRef.current) {
+      clearTimeout(deleteZoneTimerRef.current);
+      deleteZoneTimerRef.current = null;
+      if (pendingDeletedZone) {
+        void commitZoneDeletion(pendingDeletedZone.zone.id);
+      }
+    }
+
+    const childZoneIds = currentZones
+      .filter((z) => z.parent_zone_id === zoneId)
+      .map((z) => z.id);
+    const wasSelectedFilter = selectedZoneFilter === zoneId;
+
+    captureFlipPositions();
+    setState((prev) => ({
+      ...prev,
+      zones: (prev.zones || [])
+        .filter((z) => z.id !== zoneId)
+        .map((z) =>
+          z.parent_zone_id === zoneId ? { ...z, parent_zone_id: null } : z
+        ),
+    }));
+    if (wasSelectedFilter) {
+      setSelectedZoneFilter('all');
+    }
+    if (customizingZoneId === zoneId) {
+      setCustomizingZoneId(null);
+    }
+
+    const undoKey = Date.now();
+    setPendingDeletedZone({
+      zone: targetZone,
+      index,
+      childZoneIds,
+      wasSelectedFilter,
+      key: undoKey,
+    });
+
+    deleteZoneTimerRef.current = setTimeout(() => {
+      deleteZoneTimerRef.current = null;
+      setPendingDeletedZone((curr) => (curr && curr.key === undoKey ? null : curr));
+      void commitZoneDeletion(zoneId);
+    }, 5000);
+  };
+
+  const handleUndoDeleteZone = () => {
+    if (deleteZoneTimerRef.current) {
+      clearTimeout(deleteZoneTimerRef.current);
+      deleteZoneTimerRef.current = null;
+    }
+    if (!pendingDeletedZone) return;
+    const { zone, index, childZoneIds, wasSelectedFilter } = pendingDeletedZone;
+
+    captureFlipPositions();
+    setState((prev) => {
+      const updated = (prev.zones || []).map((z) =>
+        childZoneIds.includes(z.id) ? { ...z, parent_zone_id: zone.id } : z
+      );
+      const copy = [...updated];
+      copy.splice(Math.min(index, copy.length), 0, zone);
+      return { ...prev, zones: copy };
+    });
+    if (wasSelectedFilter) {
+      setSelectedZoneFilter(zone.id);
+    }
+    setPendingDeletedZone(null);
   };
 
   const handleSendChatMessage = async (e: React.FormEvent) => {
@@ -1411,6 +1493,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     return (
       <div
         key={z.id}
+        data-flip-id={`zone-${z.id}`}
+        className="anim-slide-in"
         style={{
           padding: '0.65rem 0.75rem',
           marginLeft: isChild ? '1rem' : 0,
@@ -2842,6 +2926,76 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 <span>New Zone</span>
               </button>
             </div>
+
+            {pendingDeletedZone && (
+              <div
+                key={pendingDeletedZone.key}
+                className="anim-pop-in"
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '0.55rem 0.7rem 0.7rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: '#09090b',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  boxShadow: 'var(--shadow-card)',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 500,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    minWidth: 0,
+                  }}
+                >
+                  <span
+                    className="zone-pill-dot"
+                    style={{
+                      background: getZonePalette(pendingDeletedZone.zone.color).hex,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Deleted <strong>{pendingDeletedZone.zone.name}</strong>
+                  </span>
+                </span>
+                <button
+                  id="undo-delete-zone-btn"
+                  type="button"
+                  onClick={handleUndoDeleteZone}
+                  style={{
+                    padding: '0.2rem 0.55rem',
+                    borderRadius: 'var(--radius-sm)',
+                    background: '#ffffff',
+                    color: '#09090b',
+                    border: 'none',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  Undo
+                </button>
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    bottom: 0,
+                    height: '3px',
+                    background: getZonePalette(pendingDeletedZone.zone.color).hex,
+                    animation: 'undoProgressShrink 5000ms linear forwards',
+                  }}
+                />
+              </div>
+            )}
 
             {showZoneBuilder && (
               <form
