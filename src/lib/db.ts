@@ -158,6 +158,7 @@ function initSchema(db: DatabaseSync) {
       title TEXT NOT NULL,
       event_date TEXT NOT NULL,
       location TEXT DEFAULT '',
+      description TEXT DEFAULT '',
       created_at INTEGER NOT NULL,
       FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -201,6 +202,18 @@ function initSchema(db: DatabaseSync) {
   if (!postCols.some((c) => c.name === 'expires_at')) {
     db.exec('ALTER TABLE posts ADD COLUMN expires_at INTEGER DEFAULT NULL;');
   }
+
+  // Ensure description column exists on zone_events table and backfill demo descriptions
+  const eventCols = db.prepare('PRAGMA table_info(zone_events)').all() as Array<{ name: string }>;
+  if (!eventCols.some((c) => c.name === 'description')) {
+    db.exec("ALTER TABLE zone_events ADD COLUMN description TEXT DEFAULT '';");
+  }
+  db.exec(`
+    UPDATE zone_events SET description = 'Heading up Friday afternoon for hikes, wood-fired pizza, and board games by the fireplace.' WHERE id = 'ev_friends_cabin' AND (description IS NULL OR description = '');
+    UPDATE zone_events SET description = 'Pulling out the projector on the roof for a classic 35mm double feature and fresh espresso tonic.' WHERE id = 'ev_maya_rooftop' AND (description IS NULL OR description = '');
+    UPDATE zone_events SET description = 'Fresh sourdough loaves coming out of the oven at noon—bring your appetite!' WHERE id = 'ev_family_brunch' AND (description IS NULL OR description = '');
+    UPDATE zone_events SET description = 'Celebrating the Studio North v2 design system ship with tacos and courtyard coffee.' WHERE id = 'ev_work_retro' AND (description IS NULL OR description = '');
+  `);
 }
 
 export function createDefaultZonesForUser(db: DatabaseSync, userId: string, now: number) {

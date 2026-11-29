@@ -18,6 +18,7 @@ export async function POST(request: NextRequest) {
       const title = String(body.title || '').trim();
       const eventDate = String(body.eventDate || '').trim();
       const location = String(body.location || '').trim();
+      const description = String(body.description || '').trim();
       const zoneIds: string[] = Array.isArray(body.zoneIds) ? body.zoneIds.map(String) : [];
 
       if (!title || !eventDate) {
@@ -30,9 +31,9 @@ export async function POST(request: NextRequest) {
 
       const eventId = `ev_${user.id}_${now.toString(36)}`;
       db.prepare(
-        `INSERT INTO zone_events (id, creator_id, title, event_date, location, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(eventId, user.id, title, eventDate, location, now);
+        `INSERT INTO zone_events (id, creator_id, title, event_date, location, description, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(eventId, user.id, title, eventDate, location, description, now);
 
       const insertEventZone = db.prepare(
         `INSERT INTO zone_event_zones (event_id, zone_id) VALUES (?, ?)`

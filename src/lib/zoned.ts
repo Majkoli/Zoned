@@ -417,6 +417,7 @@ export function getFullStateForUser(userId: string) {
          e.title,
          e.event_date,
          e.location,
+         e.description,
          e.created_at,
          u.username as creator_username,
          u.display_name as creator_display_name,
@@ -447,6 +448,7 @@ export function getFullStateForUser(userId: string) {
     title: string;
     event_date: string;
     location: string;
+    description: string;
     created_at: number;
     creator_username: string;
     creator_display_name: string;
@@ -480,13 +482,18 @@ export function getFullStateForUser(userId: string) {
 
     const rsvps = db
       .prepare(
-        `SELECT r.user_id, u.username, u.display_name
+        `SELECT r.user_id, u.username, u.display_name, u.avatar_color
          FROM zone_event_rsvps r
          JOIN users u ON u.id = r.user_id
          WHERE r.event_id = ?
          ORDER BY r.created_at ASC`
       )
-      .all(ev.id) as Array<{ user_id: string; username: string; display_name: string }>;
+      .all(ev.id) as Array<{
+      user_id: string;
+      username: string;
+      display_name: string;
+      avatar_color: string;
+    }>;
 
     return {
       ...ev,

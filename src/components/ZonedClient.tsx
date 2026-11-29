@@ -139,6 +139,7 @@ export interface ZoneEventItem {
   title: string;
   event_date: string;
   location: string;
+  description?: string;
   created_at: number;
   creator_username: string;
   creator_display_name: string;
@@ -146,7 +147,12 @@ export interface ZoneEventItem {
   isOwnEvent: boolean;
   viewerZoneIds: string[];
   viewerZoneBadges: Array<{ id: string; name: string; color: string }>;
-  rsvps: Array<{ user_id: string; username: string; display_name: string }>;
+  rsvps: Array<{
+    user_id: string;
+    username: string;
+    display_name: string;
+    avatar_color?: string;
+  }>;
 }
 
 export interface ZonedState {
@@ -383,10 +389,21 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [eventTitle, setEventTitle] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [eventLocation, setEventLocation] = useState('');
+  const [eventDescription, setEventDescription] = useState('');
+  const [expandedEventIds, setExpandedEventIds] = useState<Record<string, boolean>>({});
+  const [pendingDeletedEvent, setPendingDeletedEvent] = useState<{
+    event: ZoneEventItem;
+    index: number;
+    key: number;
+  } | null>(null);
+  const deleteEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedEventZones, setSelectedEventZones] = useState<string[]>(() => {
     const firstZone = initialState.zones?.[0]?.id;
     return firstZone ? [firstZone] : [];
   });
+
+  // Post delete confirmation modal state
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
 
   // Comments input map
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
@@ -577,6 +594,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   };
 
   const handleDeletePost = async (postId: string) => {
+    setConfirmDeletePostId(null);
     const res = await fetch('/api/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -861,6 +879,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         title: eventTitle.trim(),
         eventDate: eventDate.trim(),
         location: eventLocation.trim(),
+        description: eventDescription.trim(),
         zoneIds: targetZones,
       }),
     });
@@ -871,6 +890,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setEventTitle('');
       setEventDate('');
       setEventLocation('');
+      setEventDescription('');
       setShowEventForm(false);
     } else {
       setErrorBanner(data.error || 'Could not create event');
@@ -896,6 +916,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     user_id: me.id,
                     username: me.username,
                     display_name: me.display_name,
+                    avatar_color: me.avatar_color,
                   },
                 ],
           };
@@ -912,17 +933,66 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
-  const handleDeleteEvent = async (eventId: string) => {
+  const commitEventDeletion = async (eventId: string) => {
     const res = await fetch('/api/events', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'delete_event', eventId }),
     });
     if (res.ok) {
-      const next = await res.json();
-      captureFlipPositions();
-      setState(next);
+      setState(await res.json());
     }
+  };
+
+  const handleDeleteEvent = (eventId: string) => {
+    const currentEvents = state.events || [];
+    const index = currentEvents.findIndex((ev) => ev.id === eventId);
+    if (index === -1) return;
+    const targetEvent = currentEvents[index];
+
+    if (deleteEventTimerRef.current) {
+      clearTimeout(deleteEventTimerRef.current);
+      deleteEventTimerRef.current = null;
+      if (pendingDeletedEvent) {
+        void commitEventDeletion(pendingDeletedEvent.event.id);
+      }
+    }
+
+    captureFlipPositions();
+    setState((prev) => ({
+      ...prev,
+      events: (prev.events || []).filter((ev) => ev.id !== eventId),
+    }));
+
+    const undoKey = Date.now();
+    setPendingDeletedEvent({
+      event: targetEvent,
+      index,
+      key: undoKey,
+    });
+
+    deleteEventTimerRef.current = setTimeout(() => {
+      deleteEventTimerRef.current = null;
+      setPendingDeletedEvent((curr) => (curr && curr.key === undoKey ? null : curr));
+      void commitEventDeletion(eventId);
+    }, 5000);
+  };
+
+  const handleUndoDeleteEvent = () => {
+    if (deleteEventTimerRef.current) {
+      clearTimeout(deleteEventTimerRef.current);
+      deleteEventTimerRef.current = null;
+    }
+    if (!pendingDeletedEvent) return;
+    const { event, index } = pendingDeletedEvent;
+
+    captureFlipPositions();
+    setState((prev) => {
+      const copy = [...(prev.events || [])];
+      copy.splice(Math.min(index, copy.length), 0, event);
+      return { ...prev, events: copy };
+    });
+    setPendingDeletedEvent(null);
   };
 
   if (!state.currentUser) {
@@ -1259,7 +1329,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               <button
                 id={`delete-post-${post.id}`}
                 type="button"
-                onClick={() => handleDeletePost(post.id)}
+                onClick={() => setConfirmDeletePostId(post.id)}
                 className="btn btn-ghost btn-sm"
                 title="Delete post"
               >
@@ -2794,6 +2864,70 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             </div>
 
+            {pendingDeletedEvent && (
+              <div
+                key={pendingDeletedEvent.key}
+                className="anim-pop-in"
+                style={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  padding: '0.55rem 0.7rem 0.7rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: '#09090b',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  boxShadow: 'var(--shadow-card)',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 500,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    minWidth: 0,
+                  }}
+                >
+                  <Calendar size={12} style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Deleted <strong>{pendingDeletedEvent.event.title}</strong>
+                  </span>
+                </span>
+                <button
+                  id="undo-delete-event-btn"
+                  type="button"
+                  onClick={handleUndoDeleteEvent}
+                  style={{
+                    padding: '0.2rem 0.55rem',
+                    borderRadius: 'var(--radius-sm)',
+                    background: '#ffffff',
+                    color: '#09090b',
+                    border: 'none',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  Undo
+                </button>
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    bottom: 0,
+                    height: '3px',
+                    background: 'var(--accent-primary)',
+                    animation: 'undoProgressShrink 5000ms linear forwards',
+                  }}
+                />
+              </div>
+            )}
+
             {showEventForm && (
               <form
                 onSubmit={handleCreateEvent}
@@ -2830,6 +2964,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   placeholder="Location (optional)"
                   value={eventLocation}
                   onChange={(e) => setEventLocation(e.target.value)}
+                />
+                <textarea
+                  id="event-description-input"
+                  className="input-field"
+                  rows={2}
+                  placeholder="Description (e.g. Bring board games & warm clothes)"
+                  value={eventDescription}
+                  onChange={(e) => setEventDescription(e.target.value)}
+                  style={{ resize: 'vertical' }}
                 />
 
                 {selectedZoneFilter === 'all' && (
@@ -2887,6 +3030,13 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                 {filteredEvents.map((ev) => {
                   const isGoing = ev.rsvps.some((r) => r.user_id === currentUser.id);
+                  const isExpanded = Boolean(expandedEventIds[ev.id]);
+                  const toggleExpand = () =>
+                    setExpandedEventIds((prev) => ({
+                      ...prev,
+                      [ev.id]: !prev[ev.id],
+                    }));
+
                   return (
                     <div
                       key={ev.id}
@@ -2896,7 +3046,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         padding: '0.7rem 0.8rem',
                         borderRadius: 'var(--radius-md)',
                         background: 'var(--bg-elevated)',
-                        border: '1px solid var(--border-subtle)',
+                        border: isExpanded
+                          ? '1px solid var(--border-strong)'
+                          : '1px solid var(--border-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '0.4rem',
@@ -2938,28 +3090,64 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         )}
                       </div>
 
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                        {ev.title}
-                      </div>
-
-                      <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
-                        {ev.event_date}
-                      </div>
-
-                      {ev.location && (
-                        <div
-                          style={{
-                            fontSize: '0.74rem',
-                            color: 'var(--text-secondary)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.25rem',
-                          }}
-                        >
-                          <MapPin size={11} />
-                          <span>{ev.location}</span>
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={toggleExpand}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleExpand();
+                          }
+                        }}
+                        style={{
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.25rem',
+                        }}
+                        title={isExpanded ? 'Click to collapse event details' : 'Click to expand description & people going'}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                          {ev.title}
                         </div>
-                      )}
+
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
+                          {ev.event_date}
+                        </div>
+
+                        {ev.location && (
+                          <div
+                            style={{
+                              fontSize: '0.74rem',
+                              color: 'var(--text-secondary)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.25rem',
+                            }}
+                          >
+                            <MapPin size={11} />
+                            <span>{ev.location}</span>
+                          </div>
+                        )}
+
+                        {!isExpanded && ev.description && (
+                          <div
+                            style={{
+                              fontSize: '0.74rem',
+                              color: 'var(--text-secondary)',
+                              lineHeight: 1.4,
+                              marginTop: '0.1rem',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {ev.description}
+                          </div>
+                        )}
+                      </div>
 
                       <div
                         style={{
@@ -2970,9 +3158,30 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           borderTop: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                          {ev.rsvps.length} going · @{ev.creator_username}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={toggleExpand}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: '0.1rem 0',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            color: 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                          }}
+                          title="See everyone going to this event"
+                        >
+                          <span>
+                            {ev.rsvps.length} going · @{ev.creator_username}
+                          </span>
+                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                            {isExpanded ? '▴' : '▾'}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleToggleEventRsvp(ev.id)}
@@ -2982,6 +3191,103 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           {isGoing ? 'Going ✓' : 'Join'}
                         </button>
                       </div>
+
+                      {isExpanded && (
+                        <div
+                          className="anim-slide-in"
+                          style={{
+                            marginTop: '0.15rem',
+                            padding: '0.55rem 0.65rem',
+                            borderRadius: 'var(--radius-sm)',
+                            background: '#ffffff',
+                            border: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.45rem',
+                          }}
+                        >
+                          {ev.description && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                color: 'var(--text-primary)',
+                                lineHeight: 1.45,
+                                paddingBottom: '0.4rem',
+                                borderBottom: '1px solid var(--border-subtle)',
+                                whiteSpace: 'pre-wrap',
+                              }}
+                            >
+                              {ev.description}
+                            </div>
+                          )}
+
+                          <div
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.04em',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            Going ({ev.rsvps.length})
+                          </div>
+
+                          {ev.rsvps.length === 0 ? (
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              No one has joined yet.
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                              {ev.rsvps.map((person) => {
+                                const knownAcc = state.allAccounts?.find(
+                                  (a) => a.id === person.user_id
+                                );
+                                const avColor =
+                                  person.avatar_color ||
+                                  knownAcc?.avatar_color ||
+                                  '#09090b';
+                                return (
+                                  <div
+                                    key={person.user_id}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '0.45rem',
+                                      fontSize: '0.75rem',
+                                    }}
+                                  >
+                                    <div
+                                      className="avatar-circle sm"
+                                      style={{
+                                        width: '22px',
+                                        height: '22px',
+                                        fontSize: '0.62rem',
+                                        backgroundColor: avColor,
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {getInitials(person.display_name)}
+                                    </div>
+                                    <span style={{ fontWeight: 650, color: 'var(--text-primary)' }}>
+                                      {person.display_name.replace(' (You)', '')}
+                                    </span>
+                                    <span
+                                      style={{
+                                        color: 'var(--text-muted)',
+                                        fontFamily: 'var(--font-mono), monospace',
+                                        fontSize: '0.7rem',
+                                      }}
+                                    >
+                                      @{person.username}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -3219,6 +3525,61 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </aside>
         )}
       </div>
+
+      {/* POST DELETE CONFIRMATION MODAL */}
+      {confirmDeletePostId && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setConfirmDeletePostId(null)}
+        >
+          <div
+            className="modal-card anim-pop-in"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '370px', padding: '1.35rem', gap: '0.9rem' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h3 style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Delete post?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePostId(null)}
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '0.2rem' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Are you sure you want to delete this post? This action cannot be undone.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', paddingTop: '0.25rem' }}>
+              <button
+                id="cancel-delete-post-btn"
+                type="button"
+                onClick={() => setConfirmDeletePostId(null)}
+                className="btn btn-secondary btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                id="confirm-delete-post-btn"
+                type="button"
+                onClick={() => handleDeletePost(confirmDeletePostId)}
+                className="btn btn-sm"
+                style={{
+                  background: '#e11d48',
+                  color: '#ffffff',
+                  borderColor: '#e11d48',
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Delete Post</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav className="mobile-nav" aria-label="Mobile Navigation">
