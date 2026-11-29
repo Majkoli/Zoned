@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import {
   Home,
   Search,
@@ -402,6 +402,46 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [authPassword, setAuthPassword] = useState('');
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
 
+  const flipPositionsRef = useRef<Map<string, number>>(new Map());
+
+  const captureFlipPositions = () => {
+    if (typeof document === 'undefined') return;
+    const map = new Map<string, number>();
+    document.querySelectorAll<HTMLElement>('[data-flip-id]').forEach((el) => {
+      const id = el.getAttribute('data-flip-id');
+      if (id) {
+        map.set(id, el.getBoundingClientRect().top);
+      }
+    });
+    flipPositionsRef.current = map;
+  };
+
+  useLayoutEffect(() => {
+    const prevMap = flipPositionsRef.current;
+    if (!prevMap || prevMap.size === 0) return;
+    flipPositionsRef.current = new Map();
+
+    document.querySelectorAll<HTMLElement>('[data-flip-id]').forEach((el) => {
+      const id = el.getAttribute('data-flip-id');
+      if (!id || !prevMap.has(id)) return;
+      const oldTop = prevMap.get(id)!;
+      const newTop = el.getBoundingClientRect().top;
+      const deltaY = oldTop - newTop;
+      if (Math.abs(deltaY) > 2 && Math.abs(deltaY) < 900) {
+        el.animate(
+          [
+            { transform: `translateY(${deltaY}px)` },
+            { transform: 'translateY(0)' },
+          ],
+          {
+            duration: 240,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          }
+        );
+      }
+    });
+  }, [state, selectedZoneFilter]);
+
   const syncNewUserState = (newState: ZonedState) => {
     setState(newState);
     setSelectedZoneFilter('all');
@@ -515,6 +555,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       });
       const data = await res.json();
       if (res.ok) {
+        captureFlipPositions();
         setState(data);
         setPostText('');
         setPostImage(null);
@@ -534,7 +575,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       body: JSON.stringify({ action: 'delete_post', postId }),
     });
     if (res.ok) {
-      setState(await res.json());
+      const next = await res.json();
+      captureFlipPositions();
+      setState(next);
     }
   };
 
@@ -741,6 +784,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     });
     const data = await res.json();
     if (res.ok) {
+      captureFlipPositions();
       setState(data);
       setEventTitle('');
       setEventDate('');
@@ -752,6 +796,30 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   };
 
   const handleToggleEventRsvp = async (eventId: string) => {
+    const me = state.currentUser;
+    if (me) {
+      captureFlipPositions();
+      setState((prev) => ({
+        ...prev,
+        events: (prev.events || []).map((ev) => {
+          if (ev.id !== eventId) return ev;
+          const exists = ev.rsvps.some((r) => r.user_id === me.id);
+          return {
+            ...ev,
+            rsvps: exists
+              ? ev.rsvps.filter((r) => r.user_id !== me.id)
+              : [
+                  ...ev.rsvps,
+                  {
+                    user_id: me.id,
+                    username: me.username,
+                    display_name: me.display_name,
+                  },
+                ],
+          };
+        }),
+      }));
+    }
     const res = await fetch('/api/events', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -769,7 +837,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       body: JSON.stringify({ action: 'delete_event', eventId }),
     });
     if (res.ok) {
-      setState(await res.json());
+      const next = await res.json();
+      captureFlipPositions();
+      setState(next);
     }
   };
 
@@ -1057,7 +1127,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     const isEmojiPickerOpen = openEmojiPickerPostId === post.id;
 
     return (
-      <article key={post.id} id={`post-card-${post.id}`} className="post-card">
+      <article
+        key={post.id}
+        id={`post-card-${post.id}`}
+        data-flip-id={`post-${post.id}`}
+        className="post-card anim-slide-in"
+      >
         <div className="post-header">
           <div className="post-author-group">
             <div className="avatar-circle" style={{ backgroundColor: post.author_avatar_color }}>
@@ -1172,6 +1247,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
               {isEmojiPickerOpen && (
                 <div
+                  className="anim-emoji-bubble"
                   style={{
                     position: 'absolute',
                     bottom: 'calc(100% + 10px)',
@@ -1239,11 +1315,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </div>
 
         {isCommentsOpen && (
-          <div className="comments-section">
+          <div className="comments-section anim-slide-in">
             {post.comments.map((c) => (
               <div
                 key={c.id}
-                className="comment-item"
+                className="comment-item anim-slide-in"
                 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
               >
                 <div
@@ -1420,6 +1496,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         {/* Pop-out Customize Menu when clicking the Zone badge */}
         {isCustomizing && (
           <div
+            className="anim-pop-in"
             style={{
               marginTop: '0.25rem',
               padding: '0.7rem',
@@ -2247,7 +2324,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       {activeThread.messages.map((m) => {
                         const isMine = m.sender_id === currentUser.id;
                         return (
-                          <div key={m.id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
+                          <div key={m.id} className={`chat-bubble-row anim-slide-in ${isMine ? 'mine' : 'theirs'}`}>
                             {!isMine && (
                               <span
                                 style={{
@@ -2556,6 +2633,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             {showEventForm && (
               <form
                 onSubmit={handleCreateEvent}
+                className="anim-pop-in"
                 style={{
                   padding: '0.75rem',
                   borderRadius: 'var(--radius-md)',
@@ -2648,6 +2726,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   return (
                     <div
                       key={ev.id}
+                      data-flip-id={`event-${ev.id}`}
+                      className="anim-slide-in"
                       style={{
                         padding: '0.7rem 0.8rem',
                         borderRadius: 'var(--radius-md)',
@@ -2766,6 +2846,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             {showZoneBuilder && (
               <form
                 onSubmit={handleCreateCustomZone}
+                className="anim-pop-in"
                 style={{
                   padding: '0.75rem',
                   borderRadius: 'var(--radius-md)',

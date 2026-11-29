@@ -49,6 +49,7 @@
   --radius-pill: 9999px;
 
   --transition-fast: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-smooth: 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Dynamic Zone Accent Themes when a Zone is selected in the feed */
@@ -1106,3 +1107,76 @@ body {
     padding: 0.55rem 0.5rem;
   }
 }
+
+/* Smooth, understated transitions & entrance animations */
+.stream-header-card,
+.inspector-card,
+.composer-card,
+.post-card,
+.matrix-card,
+.mutual-row,
+.caught-up-divider,
+.stream-h1,
+.zone-pill,
+.zone-pill-dot,
+.input-field {
+  transition:
+    background-color var(--transition-smooth),
+    border-color var(--transition-smooth),
+    color var(--transition-smooth),
+    box-shadow var(--transition-smooth);
+}
+
+.btn:active:not(:disabled),
+.reaction-btn:active,
+.zone-tab:active,
+.zone-select-chip:active,
+.nav-btn:active {
+  transform: scale(0.97);
+}
+
+@keyframes subtleSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes subtlePopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes emojiBubblePopIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.95) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1) translateY(0);
+  }
+}
+
+.anim-slide-in {
+  animation: subtleSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-pop-in {
+  animation: subtlePopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-emoji-bubble {
+  animation: emojiBubblePopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
