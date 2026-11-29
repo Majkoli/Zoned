@@ -120,10 +120,24 @@ function initSchema(db: DatabaseSync) {
       id TEXT PRIMARY KEY,
       post_id TEXT NOT NULL,
       author_id TEXT NOT NULL,
+      parent_comment_id TEXT DEFAULT NULL,
       content TEXT NOT NULL,
+      image_url TEXT DEFAULT NULL,
+      video_url TEXT DEFAULT NULL,
+      gif_url TEXT DEFAULT NULL,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
       FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS comment_reactions (
+      comment_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (comment_id, user_id),
+      FOREIGN KEY (comment_id) REFERENCES post_comments(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS chat_threads (
@@ -223,6 +237,21 @@ function initSchema(db: DatabaseSync) {
     UPDATE zone_events SET description = 'Fresh sourdough loaves coming out of the oven at noon—bring your appetite!' WHERE id = 'ev_family_brunch' AND (description IS NULL OR description = '');
     UPDATE zone_events SET description = 'Celebrating the Studio North v2 design system ship with tacos and courtyard coffee.' WHERE id = 'ev_work_retro' AND (description IS NULL OR description = '');
   `);
+
+  // Ensure parent_comment_id, image_url, video_url, and gif_url exist on post_comments table
+  const commentCols = db.prepare('PRAGMA table_info(post_comments)').all() as Array<{ name: string }>;
+  if (!commentCols.some((c) => c.name === 'parent_comment_id')) {
+    db.exec('ALTER TABLE post_comments ADD COLUMN parent_comment_id TEXT DEFAULT NULL;');
+  }
+  if (!commentCols.some((c) => c.name === 'image_url')) {
+    db.exec('ALTER TABLE post_comments ADD COLUMN image_url TEXT DEFAULT NULL;');
+  }
+  if (!commentCols.some((c) => c.name === 'video_url')) {
+    db.exec('ALTER TABLE post_comments ADD COLUMN video_url TEXT DEFAULT NULL;');
+  }
+  if (!commentCols.some((c) => c.name === 'gif_url')) {
+    db.exec('ALTER TABLE post_comments ADD COLUMN gif_url TEXT DEFAULT NULL;');
+  }
 }
 
 export function createDefaultZonesForUser(db: DatabaseSync, userId: string, now: number) {

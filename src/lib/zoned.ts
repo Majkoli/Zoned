@@ -310,9 +310,10 @@ export function getFullStateForUser(userId: string) {
       username: string;
     }>;
 
-    const comments = db
+    const rawComments = db
       .prepare(
-        `SELECT pc.id, pc.author_id, pc.content, pc.created_at, u.username as author_username, u.display_name as author_display_name, u.avatar_color as author_avatar_color
+        `SELECT pc.id, pc.author_id, pc.parent_comment_id, pc.content, pc.image_url, pc.video_url, pc.gif_url, pc.created_at,
+                u.username as author_username, u.display_name as author_display_name, u.avatar_color as author_avatar_color
          FROM post_comments pc
          JOIN users u ON u.id = pc.author_id
          WHERE pc.post_id = ?
@@ -321,12 +322,37 @@ export function getFullStateForUser(userId: string) {
       .all(post.id) as Array<{
       id: string;
       author_id: string;
+      parent_comment_id: string | null;
       content: string;
+      image_url: string | null;
+      video_url: string | null;
+      gif_url: string | null;
       created_at: number;
       author_username: string;
       author_display_name: string;
       author_avatar_color: string;
     }>;
+
+    const comments = rawComments.map((c) => {
+      const commentReactions = db
+        .prepare(
+          `SELECT cr.emoji, cr.user_id, u.display_name, u.username
+           FROM comment_reactions cr
+           JOIN users u ON u.id = cr.user_id
+           WHERE cr.comment_id = ?
+           ORDER BY cr.created_at ASC`
+        )
+        .all(c.id) as Array<{
+        emoji: string;
+        user_id: string;
+        display_name: string;
+        username: string;
+      }>;
+      return {
+        ...c,
+        reactions: commentReactions,
+      };
+    });
 
     return {
       ...post,

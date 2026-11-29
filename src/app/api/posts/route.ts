@@ -101,15 +101,41 @@ export async function POST(request: NextRequest) {
     if (action === 'add_comment') {
       const { postId } = body;
       const content = String(body.content || '').trim();
-      if (!content) {
+      const parentCommentId = body.parentCommentId ? String(body.parentCommentId) : null;
+      const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+      const videoUrl = body.videoUrl ? String(body.videoUrl) : null;
+      const gifUrl = body.gifUrl ? String(body.gifUrl) : null;
+
+      if (!content && !imageUrl && !videoUrl && !gifUrl) {
         return NextResponse.json({ error: 'Comment cannot be empty' }, { status: 400 });
       }
 
       const commentId = `c_${user.id}_${now.toString(36)}`;
       db.prepare(
-        `INSERT INTO post_comments (id, post_id, author_id, content, created_at)
-         VALUES (?, ?, ?, ?, ?)`
-      ).run(commentId, postId, user.id, content, now);
+        `INSERT INTO post_comments (id, post_id, author_id, parent_comment_id, content, image_url, video_url, gif_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(commentId, postId, user.id, parentCommentId, content, imageUrl, videoUrl, gifUrl, now);
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'toggle_comment_reaction') {
+      const { commentId, emoji } = body;
+      const existing = db
+        .prepare('SELECT emoji FROM comment_reactions WHERE comment_id = ? AND user_id = ?')
+        .get(commentId, user.id) as { emoji: string } | undefined;
+
+      if (existing && existing.emoji === emoji) {
+        db.prepare('DELETE FROM comment_reactions WHERE comment_id = ? AND user_id = ?').run(
+          commentId,
+          user.id
+        );
+      } else {
+        db.prepare(
+          `INSERT OR REPLACE INTO comment_reactions (comment_id, user_id, emoji, created_at)
+           VALUES (?, ?, ?, ?)`
+        ).run(commentId, user.id, String(emoji || '❤️'), now);
+      }
 
       return NextResponse.json(getFullStateForUser(user.id));
     }

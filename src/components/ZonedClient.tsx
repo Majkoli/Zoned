@@ -27,6 +27,9 @@ import {
   ChevronDown,
   ChevronRight,
   Bookmark,
+  Pencil,
+  CornerDownRight,
+  Smile,
 } from 'lucide-react';
 
 export interface AccountSummary {
@@ -74,21 +77,26 @@ export interface FollowRequestUser {
   requested_at: number;
 }
 
-export interface PostComment {
-  id: string;
-  author_id: string;
-  content: string;
-  created_at: number;
-  author_username: string;
-  author_display_name: string;
-  author_avatar_color: string;
-}
-
 export interface PostReaction {
   emoji: string;
   user_id: string;
   display_name: string;
   username: string;
+}
+
+export interface PostComment {
+  id: string;
+  author_id: string;
+  parent_comment_id?: string | null;
+  content: string;
+  image_url?: string | null;
+  video_url?: string | null;
+  gif_url?: string | null;
+  created_at: number;
+  author_username: string;
+  author_display_name: string;
+  author_avatar_color: string;
+  reactions?: PostReaction[];
 }
 
 export interface FeedPost {
@@ -208,6 +216,71 @@ const QUICK_COLOR_SWATCHES = [
   '#D97706',
   '#0D9488',
   '#EC4899',
+];
+
+function makeAnimatedGifDataUrl(emoji: string, label: string, c1: string, c2: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 150" width="260" height="150">
+    <defs>
+      <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${c1}" />
+        <stop offset="100%" stop-color="${c2}" />
+      </linearGradient>
+    </defs>
+    <rect width="260" height="150" rx="18" fill="url(#bg)" />
+    <circle cx="215" cy="30" r="28" fill="rgba(255,255,255,0.16)">
+      <animate attributeName="r" values="22;34;22" dur="1.8s" repeatCount="indefinite" />
+    </circle>
+    <circle cx="45" cy="120" r="36" fill="rgba(0,0,0,0.14)">
+      <animate attributeName="r" values="38;26;38" dur="2.1s" repeatCount="indefinite" />
+    </circle>
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0,4; 0,-7; 0,4" dur="1.15s" repeatCount="indefinite" />
+      <text x="130" y="78" text-anchor="middle" font-size="44">${emoji}</text>
+    </g>
+    <rect x="14" y="12" width="34" height="18" rx="6" fill="rgba(9,9,11,0.55)" />
+    <text x="31" y="25" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-weight="800" font-size="10">GIF</text>
+    <text x="130" y="128" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-weight="800" font-size="15" letter-spacing="0.04em">${label}</text>
+  </svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const PRESET_GIFS = [
+  {
+    id: 'gif_party',
+    label: 'LET’S GO!',
+    emoji: '🎉',
+    url: makeAnimatedGifDataUrl('🎉', 'LET’S GO!', '#EA580C', '#F59E0B'),
+  },
+  {
+    id: 'gif_laugh',
+    label: 'SO GOOD 😂',
+    emoji: '😂',
+    url: makeAnimatedGifDataUrl('😂', 'SO GOOD', '#0284C7', '#38BDF8'),
+  },
+  {
+    id: 'gif_fire',
+    label: 'PURE FIRE 🔥',
+    emoji: '🔥',
+    url: makeAnimatedGifDataUrl('🔥', 'PURE FIRE', '#E11D48', '#FB7185'),
+  },
+  {
+    id: 'gif_love',
+    label: 'LOVE THIS ❤️',
+    emoji: '❤️',
+    url: makeAnimatedGifDataUrl('❤️', 'LOVE THIS', '#BE123C', '#F43F5E'),
+  },
+  {
+    id: 'gif_coffee',
+    label: 'COFFEE TIME ☕',
+    emoji: '☕',
+    url: makeAnimatedGifDataUrl('☕', 'COFFEE TIME', '#78350F', '#D97706'),
+  },
+  {
+    id: 'gif_cheers',
+    label: 'COUNT ME IN 🙌',
+    emoji: '🙌',
+    url: makeAnimatedGifDataUrl('🙌', 'COUNT ME IN', '#059669', '#34D399'),
+  },
 ];
 
 function getZonePalette(color: string) {
@@ -404,6 +477,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [eventLocation, setEventLocation] = useState('');
   const [eventDescription, setEventDescription] = useState('');
   const [expandedEventIds, setExpandedEventIds] = useState<Record<string, boolean>>({});
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editEventTitle, setEditEventTitle] = useState('');
+  const [editEventDate, setEditEventDate] = useState('');
+  const [editEventLocation, setEditEventLocation] = useState('');
+  const [editEventDescription, setEditEventDescription] = useState('');
+  const [editEventZones, setEditEventZones] = useState<string[]>([]);
   const [pendingDeletedEvent, setPendingDeletedEvent] = useState<{
     event: ZoneEventItem;
     index: number;
@@ -418,8 +497,16 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   // Post delete confirmation modal state
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
 
-  // Comments input map
+  // Comments input map & rich media / replies / reactions state
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [commentImages, setCommentImages] = useState<Record<string, string | null>>({});
+  const [commentVideos, setCommentVideos] = useState<Record<string, string | null>>({});
+  const [commentGifs, setCommentGifs] = useState<Record<string, string | null>>({});
+  const [openGifPickerPostId, setOpenGifPickerPostId] = useState<string | null>(null);
+  const [replyingToCommentByPost, setReplyingToCommentByPost] = useState<
+    Record<string, { id: string; username: string; displayName: string } | null>
+  >({});
+  const [openEmojiPickerCommentId, setOpenEmojiPickerCommentId] = useState<string | null>(null);
   const [openCommentsMap, setOpenCommentsMap] = useState<Record<string, boolean>>({});
   const [openEmojiPickerPostId, setOpenEmojiPickerPostId] = useState<string | null>(null);
 
@@ -632,19 +719,75 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
+  const handleCommentImageUpload = (postId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCommentImages((prev) => ({ ...prev, [postId]: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleCommentVideoUpload = (postId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCommentVideos((prev) => ({ ...prev, [postId]: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleAddComment = async (postId: string, e: React.FormEvent) => {
     e.preventDefault();
     const text = (commentInputs[postId] || '').trim();
-    if (!text) return;
+    const imageUrl = commentImages[postId] || null;
+    const videoUrl = commentVideos[postId] || null;
+    const gifUrl = commentGifs[postId] || null;
+    const parentCommentId = replyingToCommentByPost[postId]?.id || null;
+
+    if (!text && !imageUrl && !videoUrl && !gifUrl) return;
 
     const res = await fetch('/api/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'add_comment', postId, content: text }),
+      body: JSON.stringify({
+        action: 'add_comment',
+        postId,
+        content: text,
+        parentCommentId,
+        imageUrl,
+        videoUrl,
+        gifUrl,
+      }),
     });
     if (res.ok) {
       setState(await res.json());
       setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+      setCommentImages((prev) => ({ ...prev, [postId]: null }));
+      setCommentVideos((prev) => ({ ...prev, [postId]: null }));
+      setCommentGifs((prev) => ({ ...prev, [postId]: null }));
+      setReplyingToCommentByPost((prev) => ({ ...prev, [postId]: null }));
+      setOpenGifPickerPostId(null);
+    }
+  };
+
+  const handleToggleCommentReaction = async (commentId: string, emoji: string) => {
+    setOpenEmojiPickerCommentId(null);
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_comment_reaction', commentId, emoji }),
+    });
+    if (res.ok) {
+      setState(await res.json());
     }
   };
 
@@ -907,6 +1050,53 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setShowEventForm(false);
     } else {
       setErrorBanner(data.error || 'Could not create event');
+    }
+  };
+
+  const handleStartEditEvent = (ev: ZoneEventItem) => {
+    setExpandedEventIds((prev) => ({ ...prev, [ev.id]: true }));
+    setEditingEventId(ev.id);
+    setEditEventTitle(ev.title);
+    setEditEventDate(ev.event_date);
+    setEditEventLocation(ev.location || '');
+    setEditEventDescription(ev.description || '');
+    setEditEventZones(
+      ev.viewerZoneIds && ev.viewerZoneIds.length > 0
+        ? ev.viewerZoneIds
+        : state.zones?.[0]
+        ? [state.zones[0].id]
+        : []
+    );
+  };
+
+  const handleUpdateEvent = async (eventId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editEventTitle.trim() || !editEventDate.trim()) return;
+    if (editEventZones.length === 0) {
+      setErrorBanner('Select at least one Zone for this event.');
+      return;
+    }
+
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_event',
+        eventId,
+        title: editEventTitle.trim(),
+        eventDate: editEventDate.trim(),
+        location: editEventLocation.trim(),
+        description: editEventDescription.trim(),
+        zoneIds: editEventZones,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      captureFlipPositions();
+      setState(data);
+      setEditingEventId(null);
+    } else {
+      setErrorBanner(data.error || 'Could not update event');
     }
   };
 
@@ -1531,69 +1721,479 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
         </div>
 
-        {isCommentsOpen && (
-          <div className="comments-section anim-slide-in">
-            {post.comments.map((c) => (
+        {isCommentsOpen && (() => {
+          const allPostComments = post.comments || [];
+          const rootComments = allPostComments.filter((c) => !c.parent_comment_id);
+          const getReplies = (parentId: string) =>
+            allPostComments.filter((c) => c.parent_comment_id === parentId);
+          const commentPrimaryEmojis = ['❤️', '😂', '🔥', '👏'];
+          const commentExtraEmojis = ['😮', '😢', '🎉', '☕', '💯', '🙌', '😍', '✨'];
+
+          const renderCommentItem = (c: PostComment, depth = 0): React.ReactNode => {
+            const cReactions = c.reactions || [];
+            const activeExtra = Array.from(
+              new Set(
+                cReactions
+                  .map((r) => r.emoji)
+                  .filter((em) => !commentPrimaryEmojis.includes(em))
+              )
+            );
+            const shownCommentEmojis = [...commentPrimaryEmojis, ...activeExtra];
+            const isCommentPickerOpen = openEmojiPickerCommentId === c.id;
+            const replies = getReplies(c.id);
+            const parentComment = c.parent_comment_id
+              ? allPostComments.find((pc) => pc.id === c.parent_comment_id)
+              : null;
+
+            return (
               <div
                 key={c.id}
-                className="comment-item anim-slide-in"
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <div
-                  className="avatar-circle sm"
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    fontSize: '0.65rem',
-                    backgroundColor: c.author_avatar_color,
-                    flexShrink: 0,
-                  }}
-                >
-                  {getInitials(c.author_display_name)}
-                </div>
-                <span className="comment-author">
-                  {c.author_display_name}{' '}
-                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontFamily: 'var(--font-mono), monospace' }}>
-                    @{c.author_username}
-                  </span>
-                </span>
-                <span className="comment-text">{c.content}</span>
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
-                  {formatTimeAgo(c.created_at)}
-                </span>
-              </div>
-            ))}
-            <form onSubmit={(e) => handleAddComment(post.id, e)} className="comment-form">
-              <div
-                className="avatar-circle sm"
                 style={{
-                  width: '26px',
-                  height: '26px',
-                  fontSize: '0.68rem',
-                  backgroundColor: currentUser.avatar_color,
-                  flexShrink: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.35rem',
+                  marginLeft: depth > 0 ? `${Math.min(depth, 3) * 1.15}rem` : 0,
+                  paddingLeft: depth > 0 ? '0.6rem' : 0,
+                  borderLeft: depth > 0 ? '2px solid var(--border-subtle)' : 'none',
                 }}
               >
-                {getInitials(currentUser.display_name)}
+                <div
+                  className="comment-item anim-slide-in"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.4rem',
+                    padding: '0.5rem 0.65rem',
+                    borderRadius: 'var(--radius-sm)',
+                    background: '#ffffff',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <div
+                      className="avatar-circle sm"
+                      style={{
+                        width: '22px',
+                        height: '22px',
+                        fontSize: '0.62rem',
+                        backgroundColor: c.author_avatar_color,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {getInitials(c.author_display_name)}
+                    </div>
+                    <span className="comment-author" style={{ fontSize: '0.78rem' }}>
+                      {c.author_display_name}{' '}
+                      <span
+                        style={{
+                          fontWeight: 400,
+                          color: 'var(--text-muted)',
+                          fontFamily: 'var(--font-mono), monospace',
+                        }}
+                      >
+                        @{c.author_username}
+                      </span>
+                    </span>
+                    {parentComment && (
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          color: 'var(--text-muted)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.15rem',
+                        }}
+                      >
+                        <CornerDownRight size={10} />
+                        <span>@{parentComment.author_username}</span>
+                      </span>
+                    )}
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                      {formatTimeAgo(c.created_at)}
+                    </span>
+                  </div>
+
+                  {c.content && (
+                    <div
+                      className="comment-text"
+                      style={{ fontSize: '0.82rem', color: 'var(--text-primary)', lineHeight: 1.45 }}
+                    >
+                      {c.content}
+                    </div>
+                  )}
+
+                  {c.gif_url && (
+                    <div style={{ maxWidth: '210px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={c.gif_url} alt="Comment GIF" style={{ width: '100%', display: 'block' }} />
+                    </div>
+                  )}
+
+                  {c.image_url && (
+                    <div style={{ maxWidth: '230px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={c.image_url} alt="Comment photo" style={{ width: '100%', display: 'block' }} />
+                    </div>
+                  )}
+
+                  {c.video_url && (
+                    <div style={{ maxWidth: '250px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)', background: '#09090b' }}>
+                      <video src={c.video_url} controls playsInline style={{ width: '100%', maxHeight: '220px', display: 'block' }} />
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.35rem',
+                      flexWrap: 'wrap',
+                      paddingTop: '0.15rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', flexWrap: 'wrap' }}>
+                      {shownCommentEmojis.map((emoji) => {
+                        const matching = cReactions.filter((r) => r.emoji === emoji);
+                        const mine = matching.some((r) => r.user_id === currentUser.id);
+                        return (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => handleToggleCommentReaction(c.id, emoji)}
+                            className={`reaction-btn ${mine ? 'active' : ''}`}
+                            style={{ padding: '0.1rem 0.42rem', fontSize: '0.7rem' }}
+                          >
+                            <span>{emoji}</span>
+                            {matching.length > 0 && <span>{matching.length}</span>}
+                          </button>
+                        );
+                      })}
+
+                      <div style={{ position: 'relative', display: 'inline-flex' }}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenEmojiPickerCommentId(isCommentPickerOpen ? null : c.id)
+                          }
+                          className="reaction-btn"
+                          style={{ padding: '0.1rem 0.42rem', fontSize: '0.7rem' }}
+                          title="More reactions"
+                        >
+                          <span>+</span>
+                        </button>
+                        {isCommentPickerOpen && (
+                          <div
+                            className="anim-emoji-bubble"
+                            style={{
+                              position: 'absolute',
+                              bottom: 'calc(100% + 8px)',
+                              left: '50%',
+                              transform: 'translateX(-50%)',
+                              width: '164px',
+                              padding: '0.4rem',
+                              borderRadius: '14px',
+                              background: '#ffffff',
+                              border: '1px solid var(--border-subtle)',
+                              boxShadow: 'var(--shadow-float)',
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(4, 1fr)',
+                              gap: '0.25rem',
+                              zIndex: 60,
+                            }}
+                          >
+                            {commentExtraEmojis.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => handleToggleCommentReaction(c.id, emoji)}
+                                className="reaction-btn"
+                                style={{ justifyContent: 'center', padding: '0.25rem 0', fontSize: '0.76rem' }}
+                              >
+                                <span>{emoji}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingToCommentByPost((prev) => ({
+                          ...prev,
+                          [post.id]: {
+                            id: c.id,
+                            username: c.author_username,
+                            displayName: c.author_display_name,
+                          },
+                        }));
+                        const inputEl = document.getElementById(`comment-input-${post.id}`);
+                        if (inputEl) inputEl.focus();
+                      }}
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '0.1rem 0.4rem', fontSize: '0.71rem' }}
+                    >
+                      <CornerDownRight size={11} />
+                      <span>Reply</span>
+                    </button>
+                  </div>
+                </div>
+
+                {replies.map((reply) => renderCommentItem(reply, depth + 1))}
               </div>
-              <input
-                id={`comment-input-${post.id}`}
-                className="input-field"
-                placeholder="Write a reply..."
-                value={commentInputs[post.id] || ''}
-                onChange={(e) =>
-                  setCommentInputs((prev) => ({
-                    ...prev,
-                    [post.id]: e.target.value,
-                  }))
-                }
-              />
-              <button id={`comment-submit-${post.id}`} type="submit" className="btn btn-secondary btn-sm">
-                Send
-              </button>
-            </form>
-          </div>
-        )}
+            );
+          };
+
+          const replyingTo = replyingToCommentByPost[post.id] || null;
+          const pendingImg = commentImages[post.id] || null;
+          const pendingVid = commentVideos[post.id] || null;
+          const pendingGif = commentGifs[post.id] || null;
+          const isGifPickerOpen = openGifPickerPostId === post.id;
+
+          return (
+            <div className="comments-section anim-slide-in" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {rootComments.map((c) => renderCommentItem(c, 0))}
+
+              <form
+                onSubmit={(e) => handleAddComment(post.id, e)}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                  paddingTop: '0.25rem',
+                }}
+              >
+                {replyingTo && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.28rem 0.55rem',
+                      borderRadius: 'var(--radius-sm)',
+                      background: '#ffffff',
+                      border: '1px solid var(--border-subtle)',
+                      fontSize: '0.73rem',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <CornerDownRight size={12} color="var(--accent-primary)" />
+                      <span>
+                        Replying to <strong>@{replyingTo.username}</strong>
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReplyingToCommentByPost((prev) => ({ ...prev, [post.id]: null }))
+                      }
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                      title="Cancel reply"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
+                {(pendingImg || pendingVid || pendingGif) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                    {pendingGif && (
+                      <div style={{ position: 'relative', display: 'inline-block', maxWidth: '150px' }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={pendingGif}
+                          alt="Selected GIF"
+                          style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCommentGifs((prev) => ({ ...prev, [post.id]: null }))}
+                          className="btn btn-secondary btn-sm"
+                          style={{ position: 'absolute', top: '4px', right: '4px', padding: '0.1rem 0.25rem' }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    )}
+                    {pendingImg && (
+                      <div style={{ position: 'relative', display: 'inline-block', maxWidth: '150px' }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={pendingImg}
+                          alt="Comment photo preview"
+                          style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCommentImages((prev) => ({ ...prev, [post.id]: null }))}
+                          className="btn btn-secondary btn-sm"
+                          style={{ position: 'absolute', top: '4px', right: '4px', padding: '0.1rem 0.25rem' }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    )}
+                    {pendingVid && (
+                      <div style={{ position: 'relative', display: 'inline-block', maxWidth: '180px' }}>
+                        <video
+                          src={pendingVid}
+                          controls
+                          playsInline
+                          style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: '#09090b' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCommentVideos((prev) => ({ ...prev, [post.id]: null }))}
+                          className="btn btn-secondary btn-sm"
+                          style={{ position: 'absolute', top: '4px', right: '4px', padding: '0.1rem 0.25rem' }}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {isGifPickerOpen && (
+                  <div
+                    className="anim-pop-in"
+                    style={{
+                      padding: '0.55rem',
+                      borderRadius: 'var(--radius-md)',
+                      background: '#ffffff',
+                      border: '1px solid var(--border-strong)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.4rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                        Choose a GIF
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOpenGifPickerPostId(null)}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      {PRESET_GIFS.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setCommentGifs((prev) => ({ ...prev, [post.id]: g.url }));
+                            setOpenGifPickerPostId(null);
+                          }}
+                          style={{
+                            border: '1px solid var(--border-subtle)',
+                            borderRadius: '8px',
+                            overflow: 'hidden',
+                            padding: 0,
+                            background: 'none',
+                            cursor: 'pointer',
+                          }}
+                          title={g.label}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={g.url} alt={g.label} style={{ width: '100%', display: 'block' }} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="comment-form" style={{ alignItems: 'center' }}>
+                  <div
+                    className="avatar-circle sm"
+                    style={{
+                      width: '26px',
+                      height: '26px',
+                      fontSize: '0.68rem',
+                      backgroundColor: currentUser.avatar_color,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getInitials(currentUser.display_name)}
+                  </div>
+                  <input
+                    id={`comment-input-${post.id}`}
+                    className="input-field"
+                    placeholder={
+                      replyingTo
+                        ? `Reply to @${replyingTo.username}...`
+                        : 'Write a reply...'
+                    }
+                    value={commentInputs[post.id] || ''}
+                    onChange={(e) =>
+                      setCommentInputs((prev) => ({
+                        ...prev,
+                        [post.id]: e.target.value,
+                      }))
+                    }
+                  />
+
+                  <label
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: '0.28rem 0.4rem', cursor: 'pointer' }}
+                    title="Attach image or GIF file"
+                  >
+                    <ImageIcon size={14} />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleCommentImageUpload(post.id, e)}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+
+                  <label
+                    className="btn btn-ghost btn-sm"
+                    style={{ padding: '0.28rem 0.4rem', cursor: 'pointer' }}
+                    title="Attach video"
+                  >
+                    <Video size={14} />
+                    <input
+                      type="file"
+                      accept="video/*"
+                      onChange={(e) => handleCommentVideoUpload(post.id, e)}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenGifPickerPostId(isGifPickerOpen ? null : post.id)
+                    }
+                    className={`btn ${isGifPickerOpen ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+                    style={{ padding: '0.22rem 0.45rem', fontSize: '0.7rem', fontWeight: 800 }}
+                    title="Pick an animated GIF"
+                  >
+                    GIF
+                  </button>
+
+                  <button id={`comment-submit-${post.id}`} type="submit" className="btn btn-secondary btn-sm">
+                    Send
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </article>
     );
   };
@@ -1924,17 +2524,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             >
               <Bookmark size={12} fill={isSaved ? 'currentColor' : 'none'} />
             </button>
-            {ev.isOwnEvent && (
-              <button
-                type="button"
-                onClick={() => handleDeleteEvent(ev.id)}
-                className="btn btn-ghost btn-sm"
-                style={{ padding: '0.12rem 0.28rem' }}
-                title="Delete event"
-              >
-                <Trash2 size={12} />
-              </button>
-            )}
           </div>
         </div>
 
@@ -2054,7 +2643,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               gap: '0.45rem',
             }}
           >
-            {ev.description && (
+            {ev.description && editingEventId !== ev.id && (
               <div
                 style={{
                   fontSize: '0.74rem',
@@ -2066,6 +2655,150 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 }}
               >
                 {ev.description}
+              </div>
+            )}
+
+            {ev.isOwnEvent && (
+              <div
+                style={{
+                  paddingBottom: '0.45rem',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                }}
+              >
+                {editingEventId === ev.id ? (
+                  <form
+                    onSubmit={(e) => handleUpdateEvent(ev.id, e)}
+                    className="anim-pop-in"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.45rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Edit Event
+                    </div>
+                    <input
+                      className="input-field"
+                      placeholder="Event title"
+                      value={editEventTitle}
+                      onChange={(e) => setEditEventTitle(e.target.value)}
+                      required
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.76rem' }}
+                    />
+                    <input
+                      className="input-field"
+                      placeholder="Date & time"
+                      value={editEventDate}
+                      onChange={(e) => setEditEventDate(e.target.value)}
+                      required
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.76rem' }}
+                    />
+                    <input
+                      className="input-field"
+                      placeholder="Location (optional)"
+                      value={editEventLocation}
+                      onChange={(e) => setEditEventLocation(e.target.value)}
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.76rem' }}
+                    />
+                    <textarea
+                      className="input-field"
+                      rows={2}
+                      placeholder="Description"
+                      value={editEventDescription}
+                      onChange={(e) => setEditEventDescription(e.target.value)}
+                      style={{ padding: '0.35rem 0.55rem', fontSize: '0.76rem', resize: 'vertical' }}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Zones:
+                      </span>
+                      {zones.map((z) => {
+                        const sel = editEventZones.includes(z.id);
+                        const pal = getZonePalette(z.color);
+                        return (
+                          <button
+                            key={z.id}
+                            type="button"
+                            onClick={() =>
+                              setEditEventZones((prev) =>
+                                sel ? prev.filter((id) => id !== z.id) : [...prev, z.id]
+                              )
+                            }
+                            className={`zone-select-chip ${sel ? 'selected' : ''}`}
+                            style={{ padding: '0.15rem 0.45rem', fontSize: '0.68rem' }}
+                          >
+                            <span className="zone-pill-dot" style={{ background: pal.hex }} />
+                            <span>{formatZoneLabel(z)}</span>
+                            {sel && <Check size={10} color="var(--accent-primary)" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem', paddingTop: '0.15rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEvent(ev.id)}
+                        className="btn btn-ghost btn-sm"
+                        style={{
+                          padding: '0.2rem 0.5rem',
+                          fontSize: '0.7rem',
+                          color: '#e11d48',
+                        }}
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete</span>
+                      </button>
+                      <div style={{ display: 'flex', gap: '0.35rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingEventId(null)}
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '0.2rem 0.5rem', fontSize: '0.7rem' }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn btn-primary btn-sm"
+                          style={{ padding: '0.2rem 0.6rem', fontSize: '0.7rem' }}
+                        >
+                          Save Changes
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                    <button
+                      id={`edit-event-${ev.id}`}
+                      type="button"
+                      onClick={() => handleStartEditEvent(ev)}
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '0.2rem 0.55rem', fontSize: '0.71rem' }}
+                    >
+                      <Pencil size={11} />
+                      <span>Edit Event</span>
+                    </button>
+                    <button
+                      id={`delete-event-${ev.id}`}
+                      type="button"
+                      onClick={() => handleDeleteEvent(ev.id)}
+                      className="btn btn-ghost btn-sm"
+                      style={{
+                        padding: '0.2rem 0.55rem',
+                        fontSize: '0.71rem',
+                        color: '#e11d48',
+                      }}
+                    >
+                      <Trash2 size={12} />
+                      <span>Delete Event</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
