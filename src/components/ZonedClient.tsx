@@ -4715,25 +4715,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           src="/zoned_logo.jpg"
           alt="Zoned Logo"
           style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '9px',
+            display: 'block',
+            width: '48px',
+            height: '48px',
+            borderRadius: '12px',
             objectFit: 'cover',
-            border: '1px solid var(--border-subtle)',
             flexShrink: 0,
           }}
         />
-        <span
-          style={{
-            fontFamily: 'var(--font-serif), Georgia, serif',
-            fontSize: '1.18rem',
-            fontWeight: 700,
-            letterSpacing: '-0.025em',
-            color: activeZonePalette ? activeZonePalette.hex : 'var(--text-primary)',
-          }}
-        >
-          Zoned
-        </span>
       </button>
 
       {/* MOBILE BOTTOM NAVIGATION */}
