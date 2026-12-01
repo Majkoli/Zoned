@@ -2,8 +2,6 @@ import ZonedClient, { type ZonedState } from '@/components/ZonedClient';
 import { getCurrentUser, getFullStateForUser } from '@/lib/zoned';
 import { getDb } from '@/lib/db';
 
-export const dynamic = 'force-dynamic';
-
 export default async function HomePage() {
   const user = await getCurrentUser();
   let initialState: ZonedState;
@@ -20,5 +18,6 @@ export default async function HomePage() {
     initialState = getFullStateForUser(user.id);
   }
 
-  return <ZonedClient initialState={initialState} />;
+  const plainState = JSON.parse(JSON.stringify(initialState)) as ZonedState;
+  return <ZonedClient initialState={plainState} />;
 }
