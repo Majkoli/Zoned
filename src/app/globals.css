@@ -1263,7 +1263,7 @@ html {
 }
 
 .app-shell.zone-accent-active .stream-header-card {
-  background: linear-gradient(135deg, var(--accent-primary-soft) 0%, #ffffff 65%);
+  background: linear-gradient(135deg, var(--accent-primary-soft) 0%, var(--bg-surface) 65%);
   border: 1.5px solid var(--accent-primary);
   border-top: 5px solid var(--accent-primary);
   box-shadow: 0 8px 24px -6px var(--accent-primary-soft);
