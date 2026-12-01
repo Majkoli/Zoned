@@ -514,6 +514,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   // Profile edit state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [showProfileMutuals, setShowProfileMutuals] = useState(false);
   const [editDisplayName, setEditDisplayName] = useState(initialState.currentUser?.display_name || '');
   const [editBio, setEditBio] = useState(initialState.currentUser?.bio || '');
   const [editAvatarColor, setEditAvatarColor] = useState(initialState.currentUser?.avatar_color || '#D95D39');
@@ -4892,20 +4893,37 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 <div
                   style={{
                     display: 'flex',
+                    alignItems: 'center',
                     gap: '1.5rem',
                     paddingTop: '0.85rem',
                     borderTop: '1px solid var(--border-subtle)',
                     fontSize: '0.86rem',
+                    flexWrap: 'wrap',
                   }}
                 >
                   <div>
                     <strong>{myOwnPosts.length}</strong>{' '}
                     <span style={{ color: 'var(--text-secondary)' }}>Posts</span>
                   </div>
-                  <div>
+                  <button
+                    id="profile-toggle-mutuals-btn"
+                    type="button"
+                    onClick={() => setShowProfileMutuals((v) => !v)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      font: 'inherit',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                      textDecoration: showProfileMutuals ? 'underline' : 'none',
+                      textUnderlineOffset: '3px',
+                    }}
+                    title="View and manage mutual connections"
+                  >
                     <strong>{mutuals.length}</strong>{' '}
                     <span style={{ color: 'var(--text-secondary)' }}>Mutuals</span>
-                  </div>
+                  </button>
                   <div>
                     <strong>{zones.length}</strong>{' '}
                     <span style={{ color: 'var(--text-secondary)' }}>Zones</span>
@@ -4930,6 +4948,55 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </button>
                   </div>
                 </div>
+
+                {showProfileMutuals && (
+                  <div
+                    className="anim-slide-in"
+                    style={{
+                      marginTop: '0.9rem',
+                      paddingTop: '0.9rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.6rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Mutual Connections ({mutuals.length})
+                    </div>
+                    {mutuals.length === 0 ? (
+                      <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        No mutual connections yet.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {mutuals.map((m) => (
+                          <div key={m.id} className="mutual-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                              <div className="avatar-circle sm" style={{ backgroundColor: m.avatar_color }}>
+                                {getInitials(m.display_name)}
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{m.display_name}</div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{m.username}</div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMutual(m.id)}
+                              className="btn btn-ghost btn-sm"
+                              style={{ color: 'var(--zone-rose-text)' }}
+                              title={`Remove @${m.username}`}
+                            >
+                              <UserMinus size={13} />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </section>
 
               <div
@@ -5185,43 +5252,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </button>
                   </div>
                 </form>
-              </section>
-
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Mutual Connections ({mutuals.length})
-                </div>
-                {mutuals.length === 0 ? (
-                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    No mutual connections yet.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    {mutuals.map((m) => (
-                      <div key={m.id} className="mutual-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                          <div className="avatar-circle sm" style={{ backgroundColor: m.avatar_color }}>
-                            {getInitials(m.display_name)}
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{m.display_name}</div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{m.username}</div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveMutual(m.id)}
-                          className="btn btn-ghost btn-sm"
-                          style={{ color: 'var(--zone-rose-text)' }}
-                          title={`Remove @${m.username}`}
-                        >
-                          <UserMinus size={13} />
-                          <span>Remove</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </section>
             </>
           )}
