@@ -3250,7 +3250,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         key={z.id}
                         id={`filter-zone-${z.slug}`}
                         type="button"
-                        onClick={() => setSelectedZoneFilter(isSelected ? 'all' : z.id)}
+                        onClick={() => {
+                          setSelectedZoneFilter(isSelected ? 'all' : z.id);
+                          setIsZoneOrbOpen(false);
+                        }}
                         className={`zone-orb-bubble ${isSelected ? 'active' : ''}`}
                         title={isSelected ? 'Show all zones' : `Filter by ${z.name}`}
                         style={{
@@ -4127,9 +4130,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             <>
               <section className="stream-header-card">
                 <h1 className="stream-h1">Notifications</h1>
-                <p className="stream-subtitle">
-                  Connection requests, reactions, comments, and tags.
-                </p>
               </section>
 
               {incomingRequests.length > 0 && (
