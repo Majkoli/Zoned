@@ -448,10 +448,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [postVideo, setPostVideo] = useState<string | null>(null);
   const [postDurationOption, setPostDurationOption] = useState<string>('forever');
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
-  const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() => {
-    const firstZone = initialState.zones?.[0]?.id;
-    return firstZone ? [firstZone] : [];
-  });
+  const [selectedPostZones, setSelectedPostZones] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -582,11 +579,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const syncNewUserState = (newState: ZonedState) => {
     setState(newState);
     setSelectedZoneFilter('all');
-    if (newState.zones && newState.zones.length > 0) {
-      setSelectedPostZones([newState.zones[0].id]);
-    } else {
-      setSelectedPostZones([]);
-    }
+    setSelectedPostZones([]);
     if (newState.chatThreads && newState.chatThreads.length > 0) {
       setSelectedThreadId(newState.chatThreads[0].id);
     }
@@ -663,10 +656,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postText.trim() && !postImage && !postVideo) return;
-    if (selectedPostZones.length === 0) {
-      setErrorBanner('Select at least one Zone so your mutuals in that Zone can see this post.');
-      return;
-    }
+    const effectiveZoneIds = selectedPostZones.length > 0 ? selectedPostZones : zones.map((z) => z.id);
 
     const durationHours =
       postDurationOption === 'forever'
@@ -687,7 +677,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           imageUrl: postImage,
           videoUrl: postVideo,
           durationHours,
-          zoneIds: selectedPostZones,
+          zoneIds: effectiveZoneIds,
         }),
       });
       const data = await res.json();
@@ -697,6 +687,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         setPostText('');
         setPostImage(null);
         setPostVideo(null);
+        setSelectedPostZones([]);
         setIsComposerOpen(false);
       } else {
         setErrorBanner(data.error || 'Could not publish post');
@@ -3282,6 +3273,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       <span>Who can see this post:</span>
                     </div>
                     <div className="composer-zone-chips">
+                      <button
+                        id="composer-zone-chip-all"
+                        type="button"
+                        onClick={() => setSelectedPostZones([])}
+                        className={`zone-select-chip ${selectedPostZones.length === 0 ? 'selected' : ''}`}
+                      >
+                        <span>All</span>
+                        {selectedPostZones.length === 0 && <Check size={13} color="var(--accent-primary)" />}
+                      </button>
                       {zones.map((z) => {
                         const isSelected = selectedPostZones.includes(z.id);
                         const pal = getZonePalette(z.color);

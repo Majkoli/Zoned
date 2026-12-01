@@ -32,19 +32,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Post cannot be empty.' }, { status: 400 });
       }
 
-      if (zoneIds.length === 0) {
-        return NextResponse.json(
-          { error: 'Please select at least one Zone so your mutuals in that Zone can see your post.' },
-          { status: 400 }
-        );
-      }
-
-      // Verify all selected zones belong to the current user
+      // Verify all selected zones belong to the current user (empty selection defaults to all user zones)
       const validZones = db
         .prepare('SELECT id FROM zones WHERE owner_id = ?')
         .all(user.id) as Array<{ id: string }>;
       const validSet = new Set(validZones.map((z) => z.id));
-      const verifiedZoneIds = zoneIds.filter((id) => validSet.has(id));
+      const verifiedZoneIds =
+        zoneIds.length > 0 ? zoneIds.filter((id) => validSet.has(id)) : validZones.map((z) => z.id);
 
       if (verifiedZoneIds.length === 0) {
         return NextResponse.json({ error: 'Invalid Zone selection.' }, { status: 400 });
