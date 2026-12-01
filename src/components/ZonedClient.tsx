@@ -3212,29 +3212,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </section>
 
               {/* Post Composer */}
-              {!isComposerOpen ? (
-                <div style={{ display: 'flex', justifyContent: 'center' }}>
-                  <button
-                    id="composer-open-btn"
-                    type="button"
-                    onClick={() => setIsComposerOpen(true)}
-                    className="btn btn-primary"
-                    title="Create a post"
-                    aria-label="Create a post"
-                    style={{
-                      width: '42px',
-                      height: '42px',
-                      padding: 0,
-                      borderRadius: '999px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-              ) : (
+              {isComposerOpen && (
               <section className="composer-card" aria-label="Create a post">
                 <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
                     <div className="composer-top">
@@ -4918,37 +4896,62 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </div>
       )}
 
-      {/* PERMANENT BOTTOM-LEFT ZONED LOGO (ON EVERY LOGGED-IN PAGE) */}
-      <button
-        id="permanent-bottom-left-logo"
-        type="button"
-        onClick={() => setActivePage('home')}
-        className={`permanent-corner-logo ${activeZonePalette ? 'zone-accent-active' : ''}`}
-        style={
-          activeZonePalette
-            ? ({
-                '--accent-primary': activeZonePalette.hex,
-                '--accent-primary-soft': activeZonePalette.soft,
-                '--accent-border': activeZonePalette.border,
-              } as React.CSSProperties)
-            : undefined
-        }
-        title="Zoned — Go to Home"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/zoned_logo.jpg"
-          alt="Zoned Logo"
-          style={{
-            display: 'block',
-            width: '48px',
-            height: '48px',
-            borderRadius: '12px',
-            objectFit: 'cover',
-            flexShrink: 0,
-          }}
-        />
-      </button>
+      {/* PERMANENT BOTTOM-LEFT ZONED LOGO + HOME POST BUTTON */}
+      <div className="permanent-corner-stack">
+        {activePage === 'home' && !isComposerOpen && (
+          <button
+            id="composer-open-btn"
+            type="button"
+            onClick={() => {
+              setIsComposerOpen(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="btn btn-primary floating-create-post-btn"
+            style={
+              activeZonePalette
+                ? ({
+                    '--accent-primary': activeZonePalette.hex,
+                    '--accent-primary-hover': activeZonePalette.hex,
+                  } as React.CSSProperties)
+                : undefined
+            }
+            title="Create a post"
+            aria-label="Create a post"
+          >
+            <Plus size={20} />
+          </button>
+        )}
+        <button
+          id="permanent-bottom-left-logo"
+          type="button"
+          onClick={() => setActivePage('home')}
+          className={`permanent-corner-logo ${activeZonePalette ? 'zone-accent-active' : ''}`}
+          style={
+            activeZonePalette
+              ? ({
+                  '--accent-primary': activeZonePalette.hex,
+                  '--accent-primary-soft': activeZonePalette.soft,
+                  '--accent-border': activeZonePalette.border,
+                } as React.CSSProperties)
+              : undefined
+          }
+          title="Zoned — Go to Home"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/zoned_logo.jpg"
+            alt="Zoned Logo"
+            style={{
+              display: 'block',
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              objectFit: 'cover',
+              flexShrink: 0,
+            }}
+          />
+        </button>
+      </div>
 
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav className="mobile-nav" aria-label="Mobile Navigation">

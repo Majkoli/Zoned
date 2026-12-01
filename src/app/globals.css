@@ -263,12 +263,30 @@ body {
   box-shadow: inset 0 0 0 1.5px var(--accent-border);
 }
 
-/* Permanent Bottom-Left Zoned Logo */
-.permanent-corner-logo {
+/* Permanent Bottom-Left Zoned Logo + Home Create-Post Stack */
+.permanent-corner-stack {
   position: fixed;
   bottom: 1.35rem;
   left: 1.35rem;
   z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.floating-create-post-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-float);
+}
+
+.permanent-corner-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -287,16 +305,18 @@ body {
   border-color: var(--accent-primary);
 }
 
-.app-shell.zone-accent-active ~ .permanent-corner-logo,
+.app-shell.zone-accent-active ~ .permanent-corner-stack .permanent-corner-logo,
 .permanent-corner-logo.zone-accent-active {
   border-color: var(--accent-border);
   box-shadow: 0 4px 16px -3px var(--accent-primary-soft);
 }
 
 @media (max-width: 760px) {
-  .permanent-corner-logo {
+  .permanent-corner-stack {
     bottom: 4.35rem;
     left: 0.85rem;
+  }
+  .permanent-corner-logo {
     padding: 0.2rem;
   }
 }
