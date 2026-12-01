@@ -583,6 +583,83 @@ export function getFullStateForUser(userId: string) {
       .map((zm) => zm.member_user_id),
   }));
 
+  const rawRejectedEvents = db
+    .prepare(
+      `SELECT DISTINCT
+         e.id,
+         e.creator_id,
+         e.title,
+         e.event_date,
+         e.location,
+         e.description,
+         e.created_at,
+         u.username as creator_username,
+         u.display_name as creator_display_name,
+         u.avatar_color as creator_avatar_color
+       FROM zone_events e
+       JOIN users u ON u.id = e.creator_id
+       WHERE EXISTS (
+         SELECT 1 FROM zone_event_rejections er
+         WHERE er.event_id = e.id AND er.user_id = ?
+       )
+         AND (
+           e.creator_id = ?
+           OR (
+             EXISTS (
+               SELECT 1 FROM follows f1
+               WHERE f1.follower_id = ? AND f1.following_id = e.creator_id
+             )
+             AND EXISTS (
+               SELECT 1 FROM follows f2
+               WHERE f2.follower_id = e.creator_id AND f2.following_id = ?
+             )
+             AND EXISTS (
+               SELECT 1
+               FROM zone_event_zones ez
+               JOIN zone_members zm ON zm.zone_id = ez.zone_id
+               WHERE ez.event_id = e.id AND zm.member_user_id = ?
+             )
+           )
+         )
+       ORDER BY e.created_at DESC`
+    )
+    .all(userId, userId, userId, userId, userId) as Array<{
+    id: string;
+    creator_id: string;
+    title: string;
+    event_date: string;
+    location: string;
+    description: string;
+    created_at: number;
+    creator_username: string;
+    creator_display_name: string;
+    creator_avatar_color: string;
+  }>;
+
+  const rejectedEvents = rawRejectedEvents.map((ev) => {
+    const isOwnEvent = ev.creator_id === userId;
+    const viewerZonesForEvent = isOwnEvent
+      ? []
+      : zoneMemberRows
+          .filter((zm) => zm.member_user_id === ev.creator_id)
+          .map((zm) => zm.zone_id);
+    const viewerZoneBadges = zones
+      .filter((z) => viewerZonesForEvent.includes(z.id))
+      .map((z) => ({ id: z.id, name: z.name, color: z.color }));
+    return {
+      ...ev,
+      isOwnEvent,
+      viewerZoneIds: viewerZonesForEvent,
+      viewerZoneBadges,
+      rsvps: [] as Array<{
+        user_id: string;
+        username: string;
+        display_name: string;
+        avatar_color: string;
+      }>,
+    };
+  });
+
   return {
     currentUser,
     allAccounts,
@@ -593,6 +670,7 @@ export function getFullStateForUser(userId: string) {
     otherUsers,
     posts,
     events,
+    rejectedEvents,
     chatThreads,
     bookmarks,
     stats: {

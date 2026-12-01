@@ -123,6 +123,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'restore_event') {
+      const eventId = String(body.eventId || '');
+      db.prepare('DELETE FROM zone_event_rejections WHERE event_id = ? AND user_id = ?').run(
+        eventId,
+        user.id
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'delete_event') {
       const eventId = String(body.eventId || '');
       db.prepare('DELETE FROM zone_events WHERE id = ? AND creator_id = ?').run(eventId, user.id);

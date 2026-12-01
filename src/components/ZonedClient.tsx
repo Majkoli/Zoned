@@ -200,6 +200,7 @@ export interface ZonedState {
   otherUsers?: SearchCandidate[];
   posts?: FeedPost[];
   events?: ZoneEventItem[];
+  rejectedEvents?: ZoneEventItem[];
   chatThreads?: ChatThreadItem[];
   bookmarks?: BookmarkItem[];
   stats?: {
@@ -548,6 +549,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   } | null>(null);
   const deleteZoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isEventsMenuFolded, setIsEventsMenuFolded] = useState(false);
+  const [showRejectedEvents, setShowRejectedEvents] = useState(false);
   const [isZonesMenuFolded, setIsZonesMenuFolded] = useState(false);
 
   // Planned Zone Events state
@@ -1254,9 +1256,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   const handleRejectEvent = async (eventId: string) => {
     captureFlipPositions();
+    const target = (state.events || []).find((ev) => ev.id === eventId);
     setState((prev) => ({
       ...prev,
       events: (prev.events || []).filter((ev) => ev.id !== eventId),
+      rejectedEvents: target ? [target, ...(prev.rejectedEvents || [])] : prev.rejectedEvents,
       bookmarks: (prev.bookmarks || []).filter(
         (b) => !(b.item_type === 'event' && b.item_id === eventId)
       ),
@@ -1265,6 +1269,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'reject_event', eventId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleRestoreEvent = async (eventId: string) => {
+    captureFlipPositions();
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restore_event', eventId }),
     });
     if (res.ok) {
       setState(await res.json());
@@ -4895,24 +4911,40 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 </span>
               </button>
 
-              <button
-                id="toggle-new-event-btn"
-                type="button"
-                onClick={() => {
-                  if (selectedZoneFilter !== 'all') {
-                    setSelectedEventZones([selectedZoneFilter]);
-                  } else if (zones[0]) {
-                    setSelectedEventZones([zones[0].id]);
-                  }
-                  setIsEventsMenuFolded(false);
-                  setShowEventForm((v) => !v);
-                }}
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
-              >
-                <Plus size={12} />
-                <span>New Event</span>
-              </button>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <button
+                  id="toggle-rejected-events-btn"
+                  type="button"
+                  onClick={() => {
+                    setIsEventsMenuFolded(false);
+                    setShowRejectedEvents((v) => !v);
+                  }}
+                  className={`btn btn-sm ${showRejectedEvents ? 'btn-primary' : 'btn-ghost'}`}
+                  style={{ padding: '0.2rem 0.5rem', fontSize: '0.71rem' }}
+                  title="View rejected events"
+                >
+                  <span>Rejected ({(state.rejectedEvents || []).length})</span>
+                </button>
+                <button
+                  id="toggle-new-event-btn"
+                  type="button"
+                  onClick={() => {
+                    if (selectedZoneFilter !== 'all') {
+                      setSelectedEventZones([selectedZoneFilter]);
+                    } else if (zones[0]) {
+                      setSelectedEventZones([zones[0].id]);
+                    }
+                    setIsEventsMenuFolded(false);
+                    setShowRejectedEvents(false);
+                    setShowEventForm((v) => !v);
+                  }}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+                >
+                  <Plus size={12} />
+                  <span>New Event</span>
+                </button>
+              </div>
             </div>
 
             {!isEventsMenuFolded && (
@@ -5075,7 +5107,48 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </form>
             )}
 
-            {filteredEvents.length === 0 ? (
+            {showRejectedEvents ? (
+              (state.rejectedEvents || []).length === 0 ? (
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  No rejected events.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                  {(state.rejectedEvents || []).map((ev) => (
+                    <div
+                      key={ev.id}
+                      style={{
+                        padding: '0.65rem 0.75rem',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.5rem',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {ev.title}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          {ev.event_date} · @{ev.creator_username}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreEvent(ev.id)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '0.2rem 0.55rem', fontSize: '0.7rem', flexShrink: 0 }}
+                      >
+                        Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : filteredEvents.length === 0 ? (
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 No planned events for this Zone yet.
               </p>
