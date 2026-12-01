@@ -442,6 +442,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [searchQuery, setSearchQuery] = useState('');
 
   // Composer state
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [postText, setPostText] = useState('');
   const [postImage, setPostImage] = useState<string | null>(null);
   const [postVideo, setPostVideo] = useState<string | null>(null);
@@ -696,6 +697,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         setPostText('');
         setPostImage(null);
         setPostVideo(null);
+        setIsComposerOpen(false);
       } else {
         setErrorBanner(data.error || 'Could not publish post');
       }
@@ -3211,12 +3213,45 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
               {/* Post Composer */}
               <section className="composer-card" aria-label="Create a post">
-                <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                  <div className="composer-top">
-                    <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
-                      {getInitials(currentUser.display_name)}
+                {!isComposerOpen ? (
+                  <div
+                    onClick={() => setIsComposerOpen(true)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.75rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                      <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
+                        {getInitials(currentUser.display_name)}
+                      </div>
+                      <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                        Write a post...
+                      </span>
                     </div>
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                    <button
+                      id="composer-open-btn"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsComposerOpen(true);
+                      }}
+                      className="btn btn-primary btn-sm"
+                    >
+                      <Plus size={14} />
+                      <span>New Post</span>
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                    <div className="composer-top">
+                      <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
+                        {getInitials(currentUser.display_name)}
+                      </div>
+                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
                       <textarea
                         id="post-composer-textarea"
                         className="composer-textarea"
@@ -3400,17 +3435,27 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       </div>
                     </div>
 
-                    <button
-                      id="composer-publish-btn"
-                      type="submit"
-                      disabled={isSubmitting || (!postText.trim() && !postImage && !postVideo)}
-                      className="btn btn-primary"
-                    >
-                      <Send size={15} />
-                      <span>Post</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setIsComposerOpen(false)}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="composer-publish-btn"
+                        type="submit"
+                        disabled={isSubmitting || (!postText.trim() && !postImage && !postVideo)}
+                        className="btn btn-primary"
+                      >
+                        <Send size={15} />
+                        <span>Post</span>
+                      </button>
+                    </div>
                   </div>
                 </form>
+                )}
               </section>
 
               {unreadPosts.map((p) => renderPostCard(p))}
