@@ -127,6 +127,10 @@ export interface ChatMessageItem {
   sender_username: string;
   sender_display_name: string;
   sender_avatar_color: string;
+  image_url?: string | null;
+  video_url?: string | null;
+  gif_url?: string | null;
+  reactions?: PostReaction[];
 }
 
 export interface ChatThreadItem {
@@ -282,6 +286,8 @@ const PRESET_GIFS = [
     url: makeAnimatedGifDataUrl('🙌', 'COUNT ME IN', '#059669', '#34D399'),
   },
 ];
+
+const CHAT_REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🔥', '👍', '🎉', '🙏'];
 
 function getZonePalette(color: string) {
   const rawHex = PRESET_COLOR_MAP[color] || (color.startsWith('#') ? color : '#EA580C');
@@ -515,6 +521,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     return initialState.chatThreads?.[0]?.id || '';
   });
   const [chatInput, setChatInput] = useState('');
+  const [chatAttachment, setChatAttachment] = useState<
+    { kind: 'image' | 'video' | 'gif'; url: string } | null
+  >(null);
+  const [chatGifPickerOpen, setChatGifPickerOpen] = useState(false);
+  const [openEmojiPickerMessageId, setOpenEmojiPickerMessageId] = useState<string | null>(null);
   const [showNewGroupForm, setShowNewGroupForm] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupMembers, setNewGroupMembers] = useState<string[]>([]);
@@ -973,7 +984,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
-    if (!text || !selectedThreadId) return;
+    if ((!text && !chatAttachment) || !selectedThreadId) return;
 
     const res = await fetch('/api/chat', {
       method: 'POST',
@@ -982,11 +993,47 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         action: 'send_message',
         threadId: selectedThreadId,
         content: text,
+        imageUrl: chatAttachment?.kind === 'image' ? chatAttachment.url : null,
+        videoUrl: chatAttachment?.kind === 'video' ? chatAttachment.url : null,
+        gifUrl: chatAttachment?.kind === 'gif' ? chatAttachment.url : null,
       }),
     });
     if (res.ok) {
       setState(await res.json());
       setChatInput('');
+      setChatAttachment(null);
+      setChatGifPickerOpen(false);
+    }
+  };
+
+  const handleChatFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const kind: 'image' | 'video' | 'gif' = file.type.startsWith('video/')
+      ? 'video'
+      : file.type === 'image/gif'
+        ? 'gif'
+        : 'image';
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setChatAttachment({ kind, url: reader.result });
+        setChatGifPickerOpen(false);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleToggleMessageReaction = async (messageId: string, emoji: string) => {
+    setOpenEmojiPickerMessageId(null);
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_message_reaction', messageId, emoji }),
+    });
+    if (res.ok) {
+      setState(await res.json());
     }
   };
 
@@ -1248,6 +1295,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   if (!state.currentUser) {
     return (
       <main
+        className="auth-screen"
         style={{
           minHeight: '100vh',
           display: 'flex',
@@ -3711,7 +3759,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                                 marginTop: '0.12rem',
                               }}
                             >
-                              {lastMsg ? lastMsg.content : 'No messages yet'}
+                              {lastMsg
+                                ? lastMsg.content ||
+                                  (lastMsg.video_url ? '🎬 Video' : lastMsg.gif_url ? '✨ GIF' : lastMsg.image_url ? '📷 Photo' : '')
+                                : 'No messages yet'}
                             </div>
                           </div>
                         </button>
@@ -3740,8 +3791,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </div>
 
                     <div className="chat-messages-scroll">
-                      {activeThread.messages.map((m) => {
+                      {activeThread.messages.map((m, mIdx) => {
                         const isMine = m.sender_id === currentUser.id;
+                        const mReactions = m.reactions || [];
+                        const reactionGroups = Array.from(new Set(mReactions.map((r) => r.emoji)));
+                        const isPickerOpen = openEmojiPickerMessageId === m.id;
+                        const hasMedia = Boolean(m.image_url || m.video_url || m.gif_url);
                         return (
                           <div key={m.id} className={`chat-bubble-row anim-slide-in ${isMine ? 'mine' : 'theirs'}`}>
                             {!isMine && (
@@ -3756,7 +3811,68 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                                 {m.sender_display_name} (@{m.sender_username})
                               </span>
                             )}
-                            <div className="chat-bubble">{m.content}</div>
+                            <div className="chat-bubble-wrap">
+                              {hasMedia && (
+                                <div className="chat-media">
+                                  {/* eslint-disable @next/next/no-img-element */}
+                                  {m.gif_url && <img src={m.gif_url} alt="GIF" />}
+                                  {m.image_url && <img src={m.image_url} alt="Shared photo" />}
+                                  {/* eslint-enable @next/next/no-img-element */}
+                                  {m.video_url && <video src={m.video_url} controls playsInline />}
+                                </div>
+                              )}
+                              {m.content && <div className="chat-bubble">{m.content}</div>}
+
+                              <div className="chat-react-trigger">
+                                <button
+                                  type="button"
+                                  className={`chat-react-btn ${isPickerOpen ? 'open' : ''}`}
+                                  title="React"
+                                  onClick={() => setOpenEmojiPickerMessageId(isPickerOpen ? null : m.id)}
+                                >
+                                  <Smile size={14} />
+                                </button>
+                              </div>
+
+                              {isPickerOpen && (
+                                <div
+                                  className={`chat-emoji-picker anim-emoji-bubble ${isMine ? 'mine' : 'theirs'} ${mIdx === 0 ? 'below' : ''}`}
+                                >
+                                  {CHAT_REACTION_EMOJIS.map((emoji) => (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => handleToggleMessageReaction(m.id, emoji)}
+                                      className={mReactions.some((r) => r.emoji === emoji && r.user_id === currentUser.id) ? 'active' : ''}
+                                    >
+                                      {emoji}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            {reactionGroups.length > 0 && (
+                              <div className="chat-reaction-row">
+                                {reactionGroups.map((emoji) => {
+                                  const matching = mReactions.filter((r) => r.emoji === emoji);
+                                  const mine = matching.some((r) => r.user_id === currentUser.id);
+                                  return (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => handleToggleMessageReaction(m.id, emoji)}
+                                      className={`reaction-btn ${mine ? 'active' : ''}`}
+                                      style={{ padding: '0.08rem 0.42rem', fontSize: '0.72rem' }}
+                                      title={matching.map((r) => r.display_name).join(', ')}
+                                    >
+                                      <span>{emoji}</span>
+                                      {matching.length > 1 && <span>{matching.length}</span>}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                             <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', padding: '0 0.25rem' }}>
                               {formatTimeAgo(m.created_at)}
                             </span>
@@ -3765,7 +3881,67 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       })}
                     </div>
 
+                    {(chatAttachment || chatGifPickerOpen) && (
+                      <div className="chat-attachment-tray">
+                        {chatAttachment && (
+                          <div className="chat-attachment-preview">
+                            {chatAttachment.kind === 'video' ? (
+                              <video src={chatAttachment.url} muted playsInline />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={chatAttachment.url} alt="Attachment preview" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setChatAttachment(null)}
+                              title="Remove attachment"
+                              aria-label="Remove attachment"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        )}
+                        {chatGifPickerOpen && (
+                          <div className="chat-gif-grid">
+                            {PRESET_GIFS.map((g) => (
+                              <button
+                                key={g.id}
+                                type="button"
+                                title={g.label}
+                                onClick={() => {
+                                  setChatAttachment({ kind: 'gif', url: g.url });
+                                  setChatGifPickerOpen(false);
+                                }}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={g.url} alt={g.label} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <form onSubmit={handleSendChatMessage} className="chat-composer-bar">
+                      <label className="btn btn-ghost btn-sm chat-tool-btn" title="Send a photo or video">
+                        <ImageIcon size={16} />
+                        <input
+                          id="chat-media-input"
+                          type="file"
+                          accept="image/*,video/*"
+                          onChange={handleChatFileUpload}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className={`btn btn-sm chat-tool-btn ${chatGifPickerOpen ? 'btn-secondary' : 'btn-ghost'}`}
+                        onClick={() => setChatGifPickerOpen((v) => !v)}
+                        title="Send a GIF"
+                        style={{ fontWeight: 800, fontSize: '0.7rem' }}
+                      >
+                        GIF
+                      </button>
                       <input
                         id="chat-message-input"
                         className="input-field"
@@ -3773,7 +3949,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                       />
-                      <button id="chat-send-btn" type="submit" className="btn btn-primary btn-sm">
+                      <button
+                        id="chat-send-btn"
+                        type="submit"
+                        className="btn btn-primary btn-sm"
+                        disabled={!chatInput.trim() && !chatAttachment}
+                      >
                         <Send size={14} />
                         <span>Send</span>
                       </button>

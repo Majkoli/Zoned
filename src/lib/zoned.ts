@@ -397,9 +397,10 @@ export function getFullStateForUser(userId: string) {
       avatar_color: string;
     }>;
 
-    const messages = db
+    const rawMessages = db
       .prepare(
         `SELECT cm.id, cm.thread_id, cm.sender_id, cm.content, cm.created_at,
+                cm.image_url, cm.video_url, cm.gif_url,
                 u.username as sender_username, u.display_name as sender_display_name, u.avatar_color as sender_avatar_color
          FROM chat_messages cm
          JOIN users u ON u.id = cm.sender_id
@@ -412,10 +413,30 @@ export function getFullStateForUser(userId: string) {
       sender_id: string;
       content: string;
       created_at: number;
+      image_url: string | null;
+      video_url: string | null;
+      gif_url: string | null;
       sender_username: string;
       sender_display_name: string;
       sender_avatar_color: string;
     }>;
+
+    const reactionStmt = db.prepare(
+      `SELECT r.emoji, r.user_id, u.display_name, u.username
+       FROM chat_message_reactions r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.message_id = ?
+       ORDER BY r.created_at ASC`
+    );
+    const messages = rawMessages.map((m) => ({
+      ...m,
+      reactions: reactionStmt.all(m.id) as Array<{
+        emoji: string;
+        user_id: string;
+        display_name: string;
+        username: string;
+      }>,
+    }));
 
     // For direct chats (is_group == 0), display the other participant's name & color
     const otherPerson =

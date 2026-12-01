@@ -261,6 +261,25 @@ function initSchema(db: DatabaseSync) {
   if (!commentCols.some((c) => c.name === 'gif_url')) {
     db.exec('ALTER TABLE post_comments ADD COLUMN gif_url TEXT DEFAULT NULL;');
   }
+
+  // Chat media (images, videos, GIFs) and per-message emoji reactions
+  const chatMsgCols = db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
+  for (const col of ['image_url', 'video_url', 'gif_url']) {
+    if (!chatMsgCols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE chat_messages ADD COLUMN ${col} TEXT DEFAULT NULL;`);
+    }
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_message_reactions (
+      message_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (message_id, user_id),
+      FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+  `);
 }
 
 export function createDefaultZonesForUser(db: DatabaseSync, userId: string, now: number) {
