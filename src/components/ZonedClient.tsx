@@ -3212,41 +3212,31 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </section>
 
               {/* Post Composer */}
-              <section className="composer-card" aria-label="Create a post">
-                {!isComposerOpen ? (
-                  <div
+              {!isComposerOpen ? (
+                <div style={{ display: 'flex', justifyContent: 'center' }}>
+                  <button
+                    id="composer-open-btn"
+                    type="button"
                     onClick={() => setIsComposerOpen(true)}
+                    className="btn btn-primary"
+                    title="Create a post"
+                    aria-label="Create a post"
                     style={{
-                      display: 'flex',
+                      width: '42px',
+                      height: '42px',
+                      padding: 0,
+                      borderRadius: '999px',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '0.75rem',
-                      cursor: 'pointer',
+                      justifyContent: 'center',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                      <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
-                        {getInitials(currentUser.display_name)}
-                      </div>
-                      <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                        Write a post...
-                      </span>
-                    </div>
-                    <button
-                      id="composer-open-btn"
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsComposerOpen(true);
-                      }}
-                      className="btn btn-primary btn-sm"
-                    >
-                      <Plus size={14} />
-                      <span>New Post</span>
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                    <Plus size={18} />
+                  </button>
+                </div>
+              ) : (
+              <section className="composer-card" aria-label="Create a post">
+                <form onSubmit={handleCreatePost} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
                     <div className="composer-top">
                       <div className="avatar-circle sm" style={{ backgroundColor: currentUser.avatar_color }}>
                         {getInitials(currentUser.display_name)}
@@ -3455,8 +3445,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </div>
                   </div>
                 </form>
-                )}
               </section>
+              )}
 
               {unreadPosts.map((p) => renderPostCard(p))}
 
