@@ -634,6 +634,52 @@ body {
 }
 
 /* Zone Filter Bar (Recipient-side filtering by viewer's own Zones — clean wrap, no ugly scrollbar) */
+.zone-filter-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.zone-tab-all-big {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.68rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: all var(--transition-smooth);
+}
+
+.zone-tab-all-big:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.zone-tab-all-big.active {
+  background: var(--accent-primary);
+  color: #ffffff;
+  border-color: var(--accent-primary);
+  box-shadow: 0 6px 16px -6px rgba(9, 9, 11, 0.32);
+}
+
+.zone-filter-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 .zone-filter-tabs {
   display: flex;
   align-items: center;

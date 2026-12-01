@@ -3164,39 +3164,45 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   )}
                 </div>
 
-                <div className="zone-filter-tabs" role="tablist" aria-label="Filter feed by Zone">
+                <div className="zone-filter-stack" role="tablist" aria-label="Filter feed by Zone">
                   <button
                     id="filter-zone-all"
                     type="button"
                     onClick={() => setSelectedZoneFilter('all')}
-                    className={`zone-tab ${selectedZoneFilter === 'all' ? 'active' : ''}`}
+                    className={`zone-tab-all-big ${selectedZoneFilter === 'all' ? 'active' : ''}`}
                   >
-                    <span>All</span>
-                    <span className="zone-tab-count">{allPosts.length}</span>
+                    All
                   </button>
-                  {zones.map((z) => {
-                    const count = allPosts.filter((p) => p.viewerZoneIds.includes(z.id)).length;
-                    const isSelected = selectedZoneFilter === z.id;
-                    const pal = getZonePalette(z.color);
-                    return (
-                      <button
-                        key={z.id}
-                        id={`filter-zone-${z.slug}`}
-                        type="button"
-                        onClick={() => setSelectedZoneFilter(z.id)}
-                        className={`zone-tab ${isSelected ? 'active' : ''}`}
-                      >
-                        <span
-                          className="zone-pill-dot"
-                          style={{
-                            background: isSelected ? '#ffffff' : pal.hex,
-                          }}
-                        />
-                        <span>{formatZoneLabel(z)}</span>
-                        <span className="zone-tab-count">{count}</span>
-                      </button>
-                    );
-                  })}
+
+                  <div className="zone-filter-subhead">
+                    <span>Zones ({zones.length})</span>
+                  </div>
+
+                  <div className="zone-filter-tabs">
+                    {zones.map((z) => {
+                      const count = allPosts.filter((p) => p.viewerZoneIds.includes(z.id)).length;
+                      const isSelected = selectedZoneFilter === z.id;
+                      const pal = getZonePalette(z.color);
+                      return (
+                        <button
+                          key={z.id}
+                          id={`filter-zone-${z.slug}`}
+                          type="button"
+                          onClick={() => setSelectedZoneFilter(z.id)}
+                          className={`zone-tab ${isSelected ? 'active' : ''}`}
+                        >
+                          <span
+                            className="zone-pill-dot"
+                            style={{
+                              background: isSelected ? '#ffffff' : pal.hex,
+                            }}
+                          />
+                          <span>{formatZoneLabel(z)}</span>
+                          <span className="zone-tab-count">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
 
