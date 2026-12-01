@@ -70,9 +70,15 @@ export function getFullStateForUser(userId: string) {
 
   const zones = db
     .prepare(
-      'SELECT id, owner_id, name, slug, color, description, parent_zone_id, created_at FROM zones WHERE owner_id = ? ORDER BY created_at ASC'
+      `SELECT id, owner_id, name, slug, color, description, parent_zone_id, is_shared, created_at
+       FROM zones
+       WHERE owner_id = ?
+          OR (is_shared = 1 AND EXISTS (
+            SELECT 1 FROM zone_members zm WHERE zm.zone_id = zones.id AND zm.member_user_id = ?
+          ))
+       ORDER BY created_at ASC`
     )
-    .all(userId) as Array<{
+    .all(userId, userId) as Array<{
     id: string;
     owner_id: string;
     name: string;
@@ -80,6 +86,7 @@ export function getFullStateForUser(userId: string) {
     color: string;
     description: string;
     parent_zone_id: string | null;
+    is_shared: number;
     created_at: number;
   }>;
 
@@ -88,9 +95,12 @@ export function getFullStateForUser(userId: string) {
       `SELECT zm.zone_id, zm.member_user_id
        FROM zone_members zm
        JOIN zones z ON z.id = zm.zone_id
-       WHERE z.owner_id = ?`
+       WHERE z.owner_id = ?
+          OR (z.is_shared = 1 AND EXISTS (
+            SELECT 1 FROM zone_members zm2 WHERE zm2.zone_id = z.id AND zm2.member_user_id = ?
+          ))`
     )
-    .all(userId) as Array<{ zone_id: string; member_user_id: string }>;
+    .all(userId, userId) as Array<{ zone_id: string; member_user_id: string }>;
 
   const mutualRows = db
     .prepare(
@@ -253,19 +263,25 @@ export function getFullStateForUser(userId: string) {
                SELECT 1 FROM follows f2
                WHERE f2.follower_id = p.author_id AND f2.following_id = ?
              )
-             AND (
-               p.is_all_zones = 1
-               OR EXISTS (
-                 SELECT 1 FROM post_zones pz
-                 JOIN zone_members zm ON zm.zone_id = pz.zone_id
-                 WHERE pz.post_id = p.id AND zm.member_user_id = ?
+               AND (
+                 p.is_all_zones = 1
+                 OR EXISTS (
+                   SELECT 1 FROM post_zones pz
+                   JOIN zone_members zm ON zm.zone_id = pz.zone_id
+                   WHERE pz.post_id = p.id AND zm.member_user_id = ?
+                 )
                )
              )
+             OR EXISTS (
+               SELECT 1 FROM post_zones pz
+               JOIN zones z ON z.id = pz.zone_id
+               JOIN zone_members zm ON zm.zone_id = z.id
+               WHERE pz.post_id = p.id AND z.is_shared = 1 AND zm.member_user_id = ?
+             )
            )
-         )
-       ORDER BY p.created_at DESC`
+         ORDER BY p.created_at DESC`
     )
-    .all(nowTs, userId, userId, userId, userId) as Array<{
+    .all(nowTs, userId, userId, userId, userId, userId) as Array<{
     id: string;
     author_id: string;
     content: string;
@@ -282,23 +298,37 @@ export function getFullStateForUser(userId: string) {
   const posts = rawPosts.map((post) => {
     const isOwnPost = post.author_id === userId;
 
-    let authorTargetZones: Array<{ id: string; name: string; color: string }> = [];
-    if (isOwnPost) {
-      authorTargetZones = db
-        .prepare(
-          `SELECT z.id, z.name, z.color
-           FROM post_zones pz
-           JOIN zones z ON z.id = pz.zone_id
-           WHERE pz.post_id = ?`
-        )
-        .all(post.id) as Array<{ id: string; name: string; color: string }>;
-    }
+    const postLinkedZones = db
+      .prepare(
+        `SELECT z.id, z.name, z.color, z.is_shared
+         FROM post_zones pz
+         JOIN zones z ON z.id = pz.zone_id
+         WHERE pz.post_id = ?`
+      )
+      .all(post.id) as Array<{ id: string; name: string; color: string; is_shared: number }>;
+
+    const authorTargetZones = isOwnPost
+      ? postLinkedZones.map((z) => ({ id: z.id, name: z.name, color: z.color }))
+      : [];
+
+    const sharedPostZoneIds = postLinkedZones
+      .filter((z) => z.is_shared === 1 && zones.some((vz) => vz.id === z.id))
+      .map((z) => z.id);
 
     const viewerZonesForAuthor = isOwnPost
-      ? authorTargetZones.map((z) => z.id)
-      : zoneMemberRows
-          .filter((zm) => zm.member_user_id === post.author_id)
-          .map((zm) => zm.zone_id);
+      ? postLinkedZones.map((z) => z.id)
+      : Array.from(
+          new Set([
+            ...sharedPostZoneIds,
+            ...zoneMemberRows
+              .filter(
+                (zm) =>
+                  zm.member_user_id === post.author_id &&
+                  zones.some((vz) => vz.id === zm.zone_id && !vz.is_shared)
+              )
+              .map((zm) => zm.zone_id),
+          ])
+        );
 
     const viewerZoneBadges = zones
       .filter((z) => viewerZonesForAuthor.includes(z.id))
@@ -585,6 +615,8 @@ export function getFullStateForUser(userId: string) {
 
   const zonesWithCounts = zones.map((z) => ({
     ...z,
+    is_shared: Boolean(z.is_shared),
+    isOwner: z.owner_id === userId,
     memberIds: zoneMemberRows
       .filter((zm) => zm.zone_id === z.id)
       .map((zm) => zm.member_user_id),

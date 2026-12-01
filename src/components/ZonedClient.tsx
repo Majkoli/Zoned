@@ -65,6 +65,8 @@ export interface ZoneItem {
   color: string;
   description: string;
   parent_zone_id: string | null;
+  is_shared?: boolean;
+  isOwner?: boolean;
   created_at: number;
   memberIds: string[];
 }
@@ -623,6 +625,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [newZoneName, setNewZoneName] = useState('');
   const [newZoneParentId, setNewZoneParentId] = useState<string>('');
   const [newZoneColor, setNewZoneColor] = useState('#EA580C');
+  const [newZoneIsShared, setNewZoneIsShared] = useState(false);
+  const [newZoneMembers, setNewZoneMembers] = useState<string[]>([]);
   const [expandedZoneId, setExpandedZoneId] = useState<string | null>(null);
   const [customizingZoneId, setCustomizingZoneId] = useState<string | null>(null);
   const [customizeZoneName, setCustomizeZoneName] = useState('');
@@ -1116,6 +1120,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         name: newZoneName.trim(),
         color: newZoneColor,
         parentZoneId: newZoneParentId || null,
+        isShared: newZoneIsShared,
+        memberIds: newZoneIsShared ? newZoneMembers : [],
       }),
     });
     const data = await res.json();
@@ -1123,9 +1129,32 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setState(data);
       setNewZoneName('');
       setNewZoneParentId('');
+      setNewZoneIsShared(false);
+      setNewZoneMembers([]);
       setShowZoneBuilder(false);
     } else {
       setErrorBanner(data.error || 'Could not create zone');
+    }
+  };
+
+  const handleLeaveSharedZone = async (zoneId: string) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'leave_shared_zone',
+        zoneId,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+      if (selectedZoneFilter === zoneId) {
+        setSelectedZoneFilter('all');
+      }
+    } else {
+      setErrorBanner(data.error || 'Could not leave shared zone');
     }
   };
 
@@ -2647,6 +2676,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     const members = mutuals.filter((m) => z.memberIds.includes(m.id));
     const isExpanded = expandedZoneId === z.id;
     const isCustomizing = customizingZoneId === z.id;
+    const isShared = Boolean(z.is_shared);
+    const isOwner = z.isOwner !== false;
     const pal = getZonePalette(z.color);
     const activeEditPal = getZonePalette(isCustomizing ? customizeZoneColor : z.color);
 
@@ -2668,12 +2699,13 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           position: 'relative',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0 }}>
             {isChild && <GitBranch size={12} color="var(--text-muted)" />}
             <button
               type="button"
               onClick={() => {
+                if (!isOwner) return;
                 if (isCustomizing) {
                   setCustomizingZoneId(null);
                 } else {
@@ -2683,31 +2715,74 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 }
               }}
               className="zone-pill"
-              title={`Click to customize ${z.name} (name & color)`}
+              title={isOwner ? `Click to customize ${z.name} (name & color)` : z.name}
               style={{
                 background: pal.soft,
                 color: pal.hex,
                 border: `1px solid ${pal.border}`,
-                cursor: 'pointer',
+                cursor: isOwner ? 'pointer' : 'default',
               }}
             >
               <span className="zone-pill-dot" style={{ background: pal.hex }} />
               {z.name}
             </button>
+            {isShared && (
+              <span
+                style={{
+                  fontSize: '0.64rem',
+                  fontWeight: 700,
+                  padding: '0.1rem 0.4rem',
+                  borderRadius: 'var(--radius-pill)',
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Shared
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-            <button
-              type="button"
-              onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
-              className="btn btn-secondary btn-sm"
-              style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem', background: '#ffffff' }}
-              title="Assign or remove connections in this Zone"
-            >
-              {isExpanded ? 'Done' : `People (${members.length})`}
-            </button>
+            {isShared && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedZoneFilter(z.id);
+                  setActivePage('home');
+                }}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem', background: '#ffffff' }}
+                title={`Open ${z.name} shared feed`}
+              >
+                Feed
+              </button>
+            )}
 
-            {!isChild && (
+            {isOwner ? (
+              <button
+                type="button"
+                onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem', background: '#ffffff' }}
+                title="Assign or remove connections in this Zone"
+              >
+                {isExpanded ? 'Done' : `People (${isShared ? z.memberIds.length : members.length})`}
+              </button>
+            ) : (
+              <span
+                style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 600,
+                  color: 'var(--text-muted)',
+                  padding: '0 0.25rem',
+                }}
+              >
+                {z.memberIds.length} members
+              </span>
+            )}
+
+            {isOwner && !isChild && (
               <button
                 type="button"
                 onClick={() => {
@@ -2723,15 +2798,27 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             )}
 
-            {zones.length > 1 && (
+            {isOwner ? (
+              zones.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteZone(z.id)}
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '0.18rem 0.35rem' }}
+                  title="Delete Zone"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )
+            ) : (
               <button
                 type="button"
-                onClick={() => handleDeleteZone(z.id)}
+                onClick={() => handleLeaveSharedZone(z.id)}
                 className="btn btn-ghost btn-sm"
-                style={{ padding: '0.18rem 0.35rem' }}
-                title="Delete Zone"
+                style={{ padding: '0.18rem 0.4rem', fontSize: '0.68rem', color: '#e11d48' }}
+                title="Leave shared Mutual Zone"
               >
-                <Trash2 size={12} />
+                Leave
               </button>
             )}
           </div>
@@ -3715,6 +3802,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                               style={{ background: pal.hex }}
                             />
                             <span>{formatZoneLabel(z)}</span>
+                            {z.is_shared && (
+                              <span style={{ fontSize: '0.62rem', fontWeight: 700, opacity: 0.72 }}>
+                                Shared
+                              </span>
+                            )}
                             {isSelected && <Check size={13} color="var(--accent-primary)" />}
                           </button>
                         );
@@ -5919,6 +6011,72 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     ))}
                   </select>
                 </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    cursor: 'pointer',
+                    padding: '0.2rem 0',
+                  }}
+                >
+                  <input
+                    id="custom-zone-shared-checkbox"
+                    type="checkbox"
+                    checked={newZoneIsShared}
+                    onChange={(e) => setNewZoneIsShared(e.target.checked)}
+                  />
+                  <span>Shared Mutual Zone (shared group feed)</span>
+                </label>
+
+                {newZoneIsShared && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.35rem',
+                      padding: '0.45rem 0.55rem',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Add mutuals to this shared group feed:
+                    </span>
+                    {mutuals.length === 0 ? (
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        No mutuals yet. You can add members after connecting.
+                      </span>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                        {mutuals.map((m) => {
+                          const selected = newZoneMembers.includes(m.id);
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                setNewZoneMembers((prev) =>
+                                  prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                                )
+                              }
+                              className={`zone-select-chip ${selected ? 'selected' : ''}`}
+                              style={{ fontSize: '0.7rem', padding: '0.18rem 0.48rem' }}
+                            >
+                              <span>{m.display_name}</span>
+                              {selected && <Check size={11} color="var(--accent-primary)" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>

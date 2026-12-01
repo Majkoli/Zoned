@@ -244,6 +244,10 @@ function initSchema(db: DatabaseSync) {
     db.exec('ALTER TABLE posts ADD COLUMN is_all_zones INTEGER NOT NULL DEFAULT 0;');
   }
 
+  if (!zoneCols.some((c) => c.name === 'is_shared')) {
+    db.exec('ALTER TABLE zones ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0;');
+  }
+
   // Ensure description column exists on zone_events table and backfill demo descriptions
   const eventCols = db.prepare('PRAGMA table_info(zone_events)').all() as Array<{ name: string }>;
   if (!eventCols.some((c) => c.name === 'description')) {

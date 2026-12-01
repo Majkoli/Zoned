@@ -32,14 +32,20 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Post cannot be empty.' }, { status: 400 });
       }
 
-      // Verify all selected zones belong to the current user (empty selection or allZones defaults to all mutuals)
+      // Verify all selected zones belong to the current user or are shared Mutual Zones they belong to
       const isAllZones = Boolean(body.allZones) || zoneIds.length === 0;
       const validZones = db
-        .prepare('SELECT id FROM zones WHERE owner_id = ?')
-        .all(user.id) as Array<{ id: string }>;
+        .prepare(
+          `SELECT id, owner_id FROM zones
+           WHERE owner_id = ?
+              OR (is_shared = 1 AND EXISTS (
+                SELECT 1 FROM zone_members zm WHERE zm.zone_id = zones.id AND zm.member_user_id = ?
+              ))`
+        )
+        .all(user.id, user.id) as Array<{ id: string; owner_id: string }>;
       const validSet = new Set(validZones.map((z) => z.id));
       const verifiedZoneIds = isAllZones
-        ? validZones.map((z) => z.id)
+        ? validZones.filter((z) => z.owner_id === user.id).map((z) => z.id)
         : zoneIds.filter((id) => validSet.has(id));
 
       if (!isAllZones && verifiedZoneIds.length === 0) {

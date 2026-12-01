@@ -47,6 +47,10 @@ export async function POST(request: NextRequest) {
       const color = String(body.color || 'amber').trim();
       const description = String(body.description || '').trim();
       const parentZoneId = body.parentZoneId ? String(body.parentZoneId).trim() : null;
+      const isShared = Boolean(body.isShared);
+      const memberIds: string[] = Array.isArray(body.memberIds)
+        ? body.memberIds.map((id: unknown) => String(id).trim()).filter(Boolean)
+        : [];
 
       if (!name) {
         return NextResponse.json({ error: 'Zone name is required' }, { status: 400 });
@@ -72,10 +76,40 @@ export async function POST(request: NextRequest) {
       const id = `zone_${user.id}_${slug || 'custom'}_${now.toString(36)}`;
 
       db.prepare(
-        `INSERT INTO zones (id, owner_id, name, slug, color, description, parent_zone_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, user.id, name, slug || 'custom', resolvedColor, description, parentZoneId, now);
+        `INSERT INTO zones (id, owner_id, name, slug, color, description, parent_zone_id, is_shared, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, user.id, name, slug || 'custom', resolvedColor, description, parentZoneId, isShared ? 1 : 0, now);
 
+      if (isShared) {
+        const insertMember = db.prepare(
+          'INSERT OR IGNORE INTO zone_members (zone_id, member_user_id) VALUES (?, ?)'
+        );
+        insertMember.run(id, user.id);
+        for (const memberId of memberIds) {
+          if (memberId !== user.id) {
+            insertMember.run(id, memberId);
+          }
+        }
+      }
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'leave_shared_zone') {
+      const zoneId = String(body.zoneId || '').trim();
+      if (!zoneId) {
+        return NextResponse.json({ error: 'zoneId is required' }, { status: 400 });
+      }
+      const zone = db
+        .prepare('SELECT id, owner_id, is_shared FROM zones WHERE id = ?')
+        .get(zoneId) as { id: string; owner_id: string; is_shared: number } | undefined;
+      if (!zone || !zone.is_shared || zone.owner_id === user.id) {
+        return NextResponse.json({ error: 'Cannot leave this zone' }, { status: 400 });
+      }
+      db.prepare('DELETE FROM zone_members WHERE zone_id = ? AND member_user_id = ?').run(
+        zoneId,
+        user.id
+      );
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
