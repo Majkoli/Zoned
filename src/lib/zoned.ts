@@ -9,6 +9,7 @@ export interface UserRecord {
   display_name: string;
   bio: string;
   avatar_color: string;
+  avatar_url?: string | null;
   last_seen_post_at: number;
   created_at: number;
 }
@@ -25,7 +26,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
   if (userIdCookie) {
     const user = db
       .prepare(
-        'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+        'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
       )
       .get(userIdCookie) as UserRecord | undefined;
     if (user) return user;
@@ -33,7 +34,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
 
   const defaultUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get('u_alex') as UserRecord | undefined;
 
@@ -45,7 +46,7 @@ export function getFullStateForUser(userId: string) {
 
   const currentUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get(userId) as UserRecord | undefined;
 
@@ -55,7 +56,7 @@ export function getFullStateForUser(userId: string) {
 
   const allAccounts = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color FROM users ORDER BY created_at ASC'
+      'SELECT id, username, display_name, bio, avatar_color, avatar_url FROM users ORDER BY created_at ASC'
     )
     .all() as Array<{
     id: string;
@@ -63,6 +64,7 @@ export function getFullStateForUser(userId: string) {
     display_name: string;
     bio: string;
     avatar_color: string;
+    avatar_url?: string | null;
   }>;
 
   const zones = db

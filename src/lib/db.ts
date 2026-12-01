@@ -225,6 +225,9 @@ function initSchema(db: DatabaseSync) {
     db.exec('ALTER TABLE users ADD COLUMN email TEXT DEFAULT NULL;');
     db.exec("UPDATE users SET email = LOWER(username) || '@zoned.app' WHERE email IS NULL;");
   }
+  if (!userCols.some((c) => c.name === 'avatar_url')) {
+    db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT NULL;');
+  }
 
   // Ensure video_url and expires_at columns exist on posts table
   const postCols = db.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>;

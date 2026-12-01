@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { getDb, createDefaultZonesForUser, hashPassword } from '@/lib/db';
-import { SESSION_COOKIE, getFullStateForUser } from '@/lib/zoned';
+import { SESSION_COOKIE, getCurrentUser, getFullStateForUser } from '@/lib/zoned';
 
 const AVATAR_PALETTE = ['#D95D39', '#2A7B5C', '#2E6F95', '#D48C46', '#7A5C61', '#3D8B6E'];
 
@@ -11,6 +11,31 @@ export async function POST(request: NextRequest) {
     const { action } = body;
     const db = getDb();
     const cookieStore = await cookies();
+
+    if (action === 'update_profile') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      const displayName = String(body.displayName ?? user.display_name).trim();
+      if (!displayName) {
+        return NextResponse.json({ error: 'Display name is required' }, { status: 400 });
+      }
+      const bio = String(body.bio ?? user.bio ?? '').trim();
+      const avatarColor = String(body.avatarColor || user.avatar_color || '#D95D39');
+      const avatarUrl =
+        body.avatarUrl === null
+          ? null
+          : body.avatarUrl !== undefined
+            ? String(body.avatarUrl)
+            : (user.avatar_url ?? null);
+
+      db.prepare(
+        `UPDATE users SET display_name = ?, bio = ?, avatar_color = ?, avatar_url = ? WHERE id = ?`
+      ).run(displayName, bio, avatarColor, avatarUrl, user.id);
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
 
     if (action === 'switch_user') {
       const { userId } = body;

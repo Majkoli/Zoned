@@ -32,6 +32,8 @@ import {
   Smile,
   Moon,
   Sun,
+  Heart,
+  Camera,
 } from 'lucide-react';
 
 export interface AccountSummary {
@@ -40,6 +42,7 @@ export interface AccountSummary {
   display_name: string;
   bio: string;
   avatar_color: string;
+  avatar_url?: string | null;
 }
 
 export interface SearchCandidate extends AccountSummary {
@@ -185,6 +188,7 @@ export interface ZonedState {
     display_name: string;
     bio: string;
     avatar_color: string;
+    avatar_url?: string | null;
     last_seen_post_at: number;
     created_at: number;
   } | null;
@@ -462,6 +466,52 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       // ignore storage errors
     }
   }, [theme]);
+
+  const [notifSettings, setNotifSettings] = useState<{
+    connectionRequests: boolean;
+    commentsAndReplies: boolean;
+    reactions: boolean;
+    zoneEvents: boolean;
+  }>({
+    connectionRequests: true,
+    commentsAndReplies: true,
+    reactions: true,
+    zoneEvents: true,
+  });
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('zoned_notif_settings');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setNotifSettings((prev) => ({ ...prev, ...parsed }));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleNotifSetting = (key: keyof typeof notifSettings) => {
+    setNotifSettings((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem('zoned_notif_settings', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Profile edit state
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState(initialState.currentUser?.display_name || '');
+  const [editBio, setEditBio] = useState(initialState.currentUser?.bio || '');
+  const [editAvatarColor, setEditAvatarColor] = useState(initialState.currentUser?.avatar_color || '#D95D39');
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(initialState.currentUser?.avatar_url || null);
+  const [profileSaveMsg, setProfileSaveMsg] = useState<string | null>(null);
   const [bookmarkFilter, setBookmarkFilter] = useState<'all' | 'posts' | 'events'>('all');
 
   // Search state
@@ -3864,7 +3914,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                             >
                               {lastMsg
                                 ? lastMsg.content ||
-                                  (lastMsg.video_url ? '🎬 Video' : lastMsg.gif_url ? '✨ GIF' : lastMsg.image_url ? '📷 Photo' : '')
+                                  (lastMsg.video_url ? 'Video' : lastMsg.gif_url ? 'GIF' : lastMsg.image_url ? 'Photo' : '')
                                 : 'No messages yet'}
                             </div>
                           </div>
@@ -4168,7 +4218,50 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           )}
 
           {/* PAGE 5: PROFILE */}
-          {activePage === 'profile' && (
+          {activePage === 'profile' && (() => {
+            const handleOpenProfileEditor = () => {
+              setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
+              setEditBio(currentUser.bio || '');
+              setEditAvatarColor(currentUser.avatar_color || '#D95D39');
+              setEditAvatarUrl(currentUser.avatar_url || null);
+              setProfileSaveMsg(null);
+              setIsEditingProfile(true);
+              setShowSettingsMenu(false);
+            };
+
+            const handleSaveProfile = async (e: React.FormEvent) => {
+              e.preventDefault();
+              const res = await fetch('/api/auth', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'update_profile',
+                  displayName: editDisplayName,
+                  bio: editBio,
+                  avatarColor: editAvatarColor,
+                  avatarUrl: editAvatarUrl,
+                }),
+              });
+              if (res.ok) {
+                const next = await res.json();
+                setState(next);
+                setIsEditingProfile(false);
+                setProfileSaveMsg('Profile updated');
+              }
+            };
+
+            const handleProfileAvatarFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string') setEditAvatarUrl(reader.result);
+              };
+              reader.readAsDataURL(file);
+              e.target.value = '';
+            };
+
+            return (
             <>
               <section className="matrix-card" style={{ padding: '1.75rem' }}>
                 <div
@@ -4181,8 +4274,20 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
-                    <div className="avatar-circle lg" style={{ backgroundColor: currentUser.avatar_color }}>
-                      {getInitials(currentUser.display_name)}
+                    <div
+                      className="avatar-circle lg"
+                      style={{ backgroundColor: currentUser.avatar_color, overflow: 'hidden' }}
+                    >
+                      {currentUser.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={currentUser.avatar_url}
+                          alt={currentUser.display_name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      ) : (
+                        getInitials(currentUser.display_name)
+                      )}
                     </div>
                     <div>
                       <h1 className="stream-h1">{currentUser.display_name.replace(' (You)', '')}</h1>
@@ -4207,7 +4312,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       type="button"
                       onClick={() => setShowSettingsMenu((v) => !v)}
                       className="btn btn-ghost btn-sm"
-                      title="Settings"
+                      title="Profile Settings"
                       style={{ padding: '0.45rem', borderRadius: '50%' }}
                     >
                       <Settings size={20} />
@@ -4219,7 +4324,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           position: 'absolute',
                           right: 0,
                           top: '2.4rem',
-                          minWidth: '175px',
+                          minWidth: '185px',
                           background: 'var(--bg-surface)',
                           border: '1px solid var(--border-subtle)',
                           borderRadius: 'var(--radius-md)',
@@ -4231,6 +4336,19 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           gap: '0.2rem',
                         }}
                       >
+                        <button
+                          id="profile-edit-btn"
+                          type="button"
+                          onClick={handleOpenProfileEditor}
+                          className="btn btn-ghost btn-sm"
+                          style={{
+                            width: '100%',
+                            justifyContent: 'flex-start',
+                          }}
+                        >
+                          <Pencil size={14} />
+                          <span>Edit Profile</span>
+                        </button>
                         <button
                           id="settings-logout-btn"
                           type="button"
@@ -4249,6 +4367,125 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     )}
                   </div>
                 </div>
+
+                {isEditingProfile && (
+                  <form
+                    onSubmit={handleSaveProfile}
+                    style={{
+                      marginTop: '1.1rem',
+                      paddingTop: '1.1rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.85rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Edit Profile
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
+                      <div
+                        className="avatar-circle md"
+                        style={{ backgroundColor: editAvatarColor, overflow: 'hidden' }}
+                      >
+                        {editAvatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={editAvatarUrl}
+                            alt="Preview"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        ) : (
+                          getInitials(editDisplayName || currentUser.display_name)
+                        )}
+                      </div>
+                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                        <Camera size={14} />
+                        <span>Change Photo</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleProfileAvatarFile}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                      {editAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setEditAvatarUrl(null)}
+                          className="btn btn-ghost btn-sm"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Display Name
+                      </label>
+                      <input
+                        id="profile-edit-displayname"
+                        className="input-field"
+                        value={editDisplayName}
+                        onChange={(e) => setEditDisplayName(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Bio
+                      </label>
+                      <textarea
+                        id="profile-edit-bio"
+                        className="composer-textarea"
+                        rows={2}
+                        value={editBio}
+                        onChange={(e) => setEditBio(e.target.value)}
+                        placeholder="Tell your mutuals a little about you..."
+                        style={{ minHeight: '64px' }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                        Avatar Accent Color
+                      </label>
+                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                        {['#D95D39', '#2A7B5C', '#2E6F95', '#D48C46', '#7A5C61', '#3D8B6E'].map((col) => (
+                          <button
+                            key={col}
+                            type="button"
+                            onClick={() => setEditAvatarColor(col)}
+                            style={{
+                              width: '24px',
+                              height: '24px',
+                              borderRadius: '999px',
+                              background: col,
+                              border: editAvatarColor === col ? '2px solid var(--text-primary)' : '2px solid transparent',
+                              cursor: 'pointer',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingProfile(false)}
+                        className="btn btn-ghost btn-sm"
+                      >
+                        Cancel
+                      </button>
+                      <button id="profile-save-btn" type="submit" className="btn btn-primary btn-sm">
+                        Save Profile
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div
                   style={{
@@ -4297,7 +4534,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 myOwnPosts.map((p) => renderPostCard(p))
               )}
             </>
-          )}
+            );
+          })()}
 
           {/* PAGE 7: SETTINGS (Appearance & Preferences) */}
           {activePage === 'settings' && (
@@ -4352,6 +4590,136 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
                   >
                     <span className="theme-switch-thumb" />
+                  </button>
+                </div>
+              </section>
+
+              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Notifications
+                </div>
+
+                {[
+                  {
+                    key: 'connectionRequests' as const,
+                    title: 'Connection Requests',
+                    desc: 'Notify when someone sends or accepts a mutual request.',
+                    icon: <UserPlus size={18} />,
+                  },
+                  {
+                    key: 'commentsAndReplies' as const,
+                    title: 'Comments & Replies',
+                    desc: 'Notify when mutuals comment or reply to your posts.',
+                    icon: <MessageSquare size={18} />,
+                  },
+                  {
+                    key: 'reactions' as const,
+                    title: 'Reactions',
+                    desc: 'Notify when someone reacts to your posts, comments, or messages.',
+                    icon: <Heart size={18} />,
+                  },
+                  {
+                    key: 'zoneEvents' as const,
+                    title: 'Zone Events',
+                    desc: 'Notify about new planned events and RSVPs in your zones.',
+                    icon: <Calendar size={18} />,
+                  },
+                ].map((item) => (
+                  <div key={item.key} className="theme-toggle-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+                      <div
+                        style={{
+                          width: '38px',
+                          height: '38px',
+                          borderRadius: '10px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: 'var(--text-primary)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.icon}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {item.title}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                          {item.desc}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      id={`settings-notif-${item.key}`}
+                      type="button"
+                      role="switch"
+                      aria-checked={notifSettings[item.key]}
+                      onClick={() => toggleNotifSetting(item.key)}
+                      className={`theme-switch ${notifSettings[item.key] ? 'on' : ''}`}
+                    >
+                      <span className="theme-switch-thumb" />
+                    </button>
+                  </div>
+                ))}
+              </section>
+
+              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                  <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Profile
+                  </div>
+                  {profileSaveMsg && (
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
+                      {profileSaveMsg}
+                    </span>
+                  )}
+                </div>
+
+                <div className="theme-toggle-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+                    <div
+                      className="avatar-circle sm"
+                      style={{ backgroundColor: currentUser.avatar_color, overflow: 'hidden' }}
+                    >
+                      {currentUser.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={currentUser.avatar_url}
+                          alt={currentUser.display_name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      ) : (
+                        getInitials(currentUser.display_name)
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {currentUser.display_name.replace(' (You)', '')}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        Edit your profile picture, display name, bio, and avatar color.
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
+                      setEditBio(currentUser.bio || '');
+                      setEditAvatarColor(currentUser.avatar_color || '#D95D39');
+                      setEditAvatarUrl(currentUser.avatar_url || null);
+                      setIsEditingProfile(true);
+                      setActivePage('profile');
+                    }}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <Pencil size={13} />
+                    <span>Edit Profile</span>
                   </button>
                 </div>
               </section>
