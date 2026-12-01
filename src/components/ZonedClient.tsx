@@ -25,6 +25,7 @@ import {
   LogOut,
   X,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Bookmark,
   Pencil,
@@ -39,6 +40,9 @@ import {
   KeyRound,
   UserMinus,
   EyeOff,
+  Shield,
+  Sliders,
+  Database,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -509,6 +513,64 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       const next = { ...prev, [key]: !prev[key] };
       try {
         window.localStorage.setItem('zoned_notif_settings', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  type SettingsSection =
+    | 'appearance'
+    | 'notifications'
+    | 'privacy'
+    | 'feed'
+    | 'account'
+    | 'session';
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsStatusMsg, setSettingsStatusMsg] = useState<string | null>(null);
+  const [userPrefs, setUserPrefs] = useState<{
+    compactFeed: boolean;
+    reduceMotion: boolean;
+    quietMode: boolean;
+    showActivityStatus: boolean;
+    autoJoinSharedZones: boolean;
+    defaultPostDuration: 'forever' | '24' | '168';
+    showZoneBadges: boolean;
+    autoPlayVideos: boolean;
+  }>({
+    compactFeed: false,
+    reduceMotion: false,
+    quietMode: false,
+    showActivityStatus: true,
+    autoJoinSharedZones: true,
+    defaultPostDuration: 'forever',
+    showZoneBadges: true,
+    autoPlayVideos: true,
+  });
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('zoned_user_prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setUserPrefs((prev) => ({ ...prev, ...parsed }));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const updateUserPref = <K extends keyof typeof userPrefs>(
+    key: K,
+    value: (typeof userPrefs)[K]
+  ) => {
+    setUserPrefs((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        window.localStorage.setItem('zoned_user_prefs', JSON.stringify(next));
       } catch {
         // ignore
       }
@@ -5133,296 +5195,595 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             );
           })()}
 
-          {/* PAGE 7: SETTINGS (Appearance & Preferences) */}
-          {activePage === 'settings' && (
-            <>
-              <section className="stream-header-card">
-                <h1 className="stream-h1">Settings</h1>
-                <p className="stream-subtitle">
-                  Customize how Zoned looks and feels on your device.
-                </p>
-              </section>
+          {/* PAGE 7: SETTINGS (Divided into Category Sub-Pages) */}
+          {activePage === 'settings' && (() => {
+            const isHiddenFromSearch = currentUser.is_discoverable === 0;
+            const categories: Array<{
+              id: SettingsSection;
+              title: string;
+              desc: string;
+              badge: string;
+              icon: React.ReactNode;
+            }> = [
+              {
+                id: 'appearance',
+                title: 'Appearance',
+                desc: 'Theme, compact feed density, and motion preferences.',
+                badge: theme === 'dark' ? 'Dark' : 'Light',
+                icon: theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />,
+              },
+              {
+                id: 'notifications',
+                title: 'Notifications',
+                desc: 'Connection requests, replies, reactions, events, and quiet mode.',
+                badge: userPrefs.quietMode ? 'Quiet' : 'Active',
+                icon: <Bell size={18} />,
+              },
+              {
+                id: 'privacy',
+                title: 'Privacy & Safety',
+                desc: 'Search visibility, activity status, and shared zone invites.',
+                badge: isHiddenFromSearch ? 'Hidden' : 'Discoverable',
+                icon: <Shield size={18} />,
+              },
+              {
+                id: 'feed',
+                title: 'Feed & Content',
+                desc: 'Default post duration, zone badges, and media playback.',
+                badge:
+                  userPrefs.defaultPostDuration === 'forever'
+                    ? 'Forever'
+                    : userPrefs.defaultPostDuration === '24'
+                      ? '24h'
+                      : '7d',
+                icon: <Sliders size={18} />,
+              },
+              {
+                id: 'account',
+                title: 'Account & Profile',
+                desc: 'Edit profile details, change password, and copy invite link.',
+                badge: `@${currentUser.username}`,
+                icon: <User size={18} />,
+              },
+              {
+                id: 'session',
+                title: 'Data & Session',
+                desc: 'Export your data, reset preferences, or log out.',
+                badge: 'Account',
+                icon: <Database size={18} />,
+              },
+            ];
 
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Appearance
-                </div>
+            const activeMeta = categories.find((c) => c.id === settingsSection);
 
-                <div className="theme-toggle-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                    <div
-                      style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '10px',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-primary)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+            const renderSwitch = (
+              id: string,
+              checked: boolean,
+              onToggle: () => void,
+              title?: string
+            ) => (
+              <button
+                id={id}
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                onClick={onToggle}
+                className={`theme-switch ${checked ? 'on' : ''}`}
+                title={title}
+              >
+                <span className="theme-switch-thumb" />
+              </button>
+            );
+
+            const renderSettingRow = (
+              icon: React.ReactNode,
+              title: string,
+              desc: string,
+              control: React.ReactNode
+            ) => (
+              <div className="theme-toggle-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+                  <div
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '10px',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--text-primary)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {icon}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {title}
                     </div>
-                    <div>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        Dark Theme
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                        Switch between crisp daylight and low-light dark mode.
-                      </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {desc}
                     </div>
                   </div>
-
-                  <button
-                    id="settings-dark-theme-toggle"
-                    type="button"
-                    role="switch"
-                    aria-checked={theme === 'dark'}
-                    onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                    className={`theme-switch ${theme === 'dark' ? 'on' : ''}`}
-                    title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-                  >
-                    <span className="theme-switch-thumb" />
-                  </button>
                 </div>
-              </section>
+                {control}
+              </div>
+            );
 
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Notifications
-                </div>
+            if (!settingsSection) {
+              return (
+                <>
+                  <section className="stream-header-card">
+                    <h1 className="stream-h1">Settings</h1>
+                    <p className="stream-subtitle">
+                      Choose a category to manage your Zoned preferences, privacy, and account.
+                    </p>
+                  </section>
 
-                {[
-                  {
-                    key: 'connectionRequests' as const,
-                    title: 'Connection Requests',
-                    desc: 'Notify when someone sends or accepts a mutual request.',
-                    icon: <UserPlus size={18} />,
-                  },
-                  {
-                    key: 'commentsAndReplies' as const,
-                    title: 'Comments & Replies',
-                    desc: 'Notify when mutuals comment or reply to your posts.',
-                    icon: <MessageSquare size={18} />,
-                  },
-                  {
-                    key: 'reactions' as const,
-                    title: 'Reactions',
-                    desc: 'Notify when someone reacts to your posts, comments, or messages.',
-                    icon: <Heart size={18} />,
-                  },
-                  {
-                    key: 'zoneEvents' as const,
-                    title: 'Zone Events',
-                    desc: 'Notify about new planned events and RSVPs in your zones.',
-                    icon: <Calendar size={18} />,
-                  },
-                ].map((item) => (
-                  <div key={item.key} className="theme-toggle-row">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                      <div
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    {categories.map((cat) => (
+                      <button
+                        key={cat.id}
+                        id={`settings-cat-${cat.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSettingsStatusMsg(null);
+                          setSettingsSection(cat.id);
+                        }}
+                        className="theme-toggle-row"
                         style={{
-                          width: '38px',
-                          height: '38px',
-                          borderRadius: '10px',
-                          background: 'var(--bg-surface)',
-                          border: '1px solid var(--border-subtle)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: 'var(--text-primary)',
-                          flexShrink: 0,
+                          width: '100%',
+                          textAlign: 'left',
+                          cursor: 'pointer',
                         }}
                       >
-                        {item.icon}
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {item.title}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '10px',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: 'var(--text-primary)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {cat.icon}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {cat.title}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                              {cat.desc}
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                          {item.desc}
-                        </div>
-                      </div>
-                    </div>
 
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              padding: '0.18rem 0.55rem',
+                              borderRadius: 'var(--radius-pill)',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-subtle)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {cat.badge}
+                          </span>
+                          <ChevronRight size={16} color="var(--text-muted)" />
+                        </div>
+                      </button>
+                    ))}
+                  </section>
+                </>
+              );
+            }
+
+            return (
+              <>
+                <section className="stream-header-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.35rem' }}>
                     <button
-                      id={`settings-notif-${item.key}`}
+                      id="settings-back-btn"
                       type="button"
-                      role="switch"
-                      aria-checked={notifSettings[item.key]}
-                      onClick={() => toggleNotifSetting(item.key)}
-                      className={`theme-switch ${notifSettings[item.key] ? 'on' : ''}`}
-                    >
-                      <span className="theme-switch-thumb" />
-                    </button>
-                  </div>
-                ))}
-              </section>
-
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Profile
-                  </div>
-                  {profileSaveMsg && (
-                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
-                      {profileSaveMsg}
-                    </span>
-                  )}
-                </div>
-
-                <div className="theme-toggle-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                    <div
-                      className="avatar-circle sm"
-                      style={{ backgroundColor: currentUser.avatar_color, overflow: 'hidden' }}
-                    >
-                      {currentUser.avatar_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={currentUser.avatar_url}
-                          alt={currentUser.display_name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                        />
-                      ) : (
-                        getInitials(currentUser.display_name)
-                      )}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {currentUser.display_name.replace(' (You)', '')}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                        Edit your profile picture, display name, bio, and avatar color.
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
-                      setEditBio(currentUser.bio || '');
-                      setEditAvatarColor(currentUser.avatar_color || '#D95D39');
-                      setEditAvatarUrl(currentUser.avatar_url || null);
-                      setIsEditingProfile(true);
-                      setActivePage('profile');
-                    }}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    <Pencil size={13} />
-                    <span>Edit Profile</span>
-                  </button>
-                </div>
-              </section>
-
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  <KeyRound size={16} />
-                  <span>Security — Change Password</span>
-                </div>
-                <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                  <input
-                    id="settings-current-password"
-                    type="password"
-                    className="input-field"
-                    placeholder="Current password"
-                    value={currentPasswordInput}
-                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                    required
-                  />
-                  <input
-                    id="settings-new-password"
-                    type="password"
-                    className="input-field"
-                    placeholder="New password (min 4 characters)"
-                    value={newPasswordInput}
-                    onChange={(e) => setNewPasswordInput(e.target.value)}
-                    required
-                  />
-                  {passwordChangeErr && (
-                    <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-rose-text)' }}>
-                      {passwordChangeErr}
-                    </div>
-                  )}
-                  {passwordChangeMsg && (
-                    <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
-                      {passwordChangeMsg}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button id="settings-save-password-btn" type="submit" className="btn btn-primary btn-sm">
-                      Update Password
-                    </button>
-                  </div>
-                </form>
-              </section>
-
-              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Privacy
-                </div>
-
-                <div className="theme-toggle-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                    <div
-                      style={{
-                        width: '38px',
-                        height: '38px',
-                        borderRadius: '10px',
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-primary)',
-                        flexShrink: 0,
+                      onClick={() => {
+                        setSettingsStatusMsg(null);
+                        setSettingsSection(null);
                       }}
+                      className="btn btn-secondary btn-sm"
                     >
-                      <EyeOff size={18} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        Hide from Search
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                        Prevent other users from finding your account through Search (invite links still work).
-                      </div>
-                    </div>
+                      <ChevronLeft size={14} />
+                      <span>Back to Settings</span>
+                    </button>
+                    {settingsStatusMsg && (
+                      <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
+                        {settingsStatusMsg}
+                      </span>
+                    )}
                   </div>
+                  <h1 className="stream-h1">{activeMeta?.title}</h1>
+                  <p className="stream-subtitle">{activeMeta?.desc}</p>
+                </section>
 
-                  <button
-                    id="settings-hide-from-search-toggle"
-                    type="button"
-                    role="switch"
-                    aria-checked={currentUser.is_discoverable === 0}
-                    onClick={async () => {
-                      const nextDiscoverable = currentUser.is_discoverable === 0;
-                      const res = await fetch('/api/auth', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          action: 'update_privacy',
-                          isDiscoverable: nextDiscoverable,
-                        }),
-                      });
-                      if (res.ok) {
-                        setState(await res.json());
-                      }
-                    }}
-                    className={`theme-switch ${currentUser.is_discoverable === 0 ? 'on' : ''}`}
-                    title="Hide account from search results"
-                  >
-                    <span className="theme-switch-thumb" />
-                  </button>
-                </div>
-              </section>
-            </>
-          )}
+                {settingsSection === 'appearance' && (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {renderSettingRow(
+                      theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />,
+                      'Dark Theme',
+                      'Switch between crisp daylight and low-light dark mode.',
+                      renderSwitch('settings-dark-theme-toggle', theme === 'dark', () =>
+                        setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+                      )
+                    )}
+                    {renderSettingRow(
+                      <Sliders size={18} />,
+                      'Compact Feed Density',
+                      'Show tighter spacing on feed cards so more posts fit on screen.',
+                      renderSwitch('settings-compact-feed-toggle', userPrefs.compactFeed, () =>
+                        updateUserPref('compactFeed', !userPrefs.compactFeed)
+                      )
+                    )}
+                    {renderSettingRow(
+                      <Clock size={18} />,
+                      'Reduce Animations',
+                      'Minimize transition and pop-in motion effects across the app.',
+                      renderSwitch('settings-reduce-motion-toggle', userPrefs.reduceMotion, () =>
+                        updateUserPref('reduceMotion', !userPrefs.reduceMotion)
+                      )
+                    )}
+                  </section>
+                )}
+
+                {settingsSection === 'notifications' && (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {[
+                      {
+                        key: 'connectionRequests' as const,
+                        title: 'Connection Requests',
+                        desc: 'Notify when someone sends or accepts a mutual request.',
+                        icon: <UserPlus size={18} />,
+                      },
+                      {
+                        key: 'commentsAndReplies' as const,
+                        title: 'Comments & Replies',
+                        desc: 'Notify when mutuals comment or reply to your posts.',
+                        icon: <MessageSquare size={18} />,
+                      },
+                      {
+                        key: 'reactions' as const,
+                        title: 'Reactions',
+                        desc: 'Notify when someone reacts to your posts, comments, or messages.',
+                        icon: <Heart size={18} />,
+                      },
+                      {
+                        key: 'zoneEvents' as const,
+                        title: 'Zone Events',
+                        desc: 'Notify about new planned events and RSVPs in your zones.',
+                        icon: <Calendar size={18} />,
+                      },
+                    ].map((item) => (
+                      <React.Fragment key={item.key}>
+                        {renderSettingRow(
+                          item.icon,
+                          item.title,
+                          item.desc,
+                          renderSwitch(`settings-notif-${item.key}`, notifSettings[item.key], () =>
+                            toggleNotifSetting(item.key)
+                          )
+                        )}
+                      </React.Fragment>
+                    ))}
+                    {renderSettingRow(
+                      <Bell size={18} />,
+                      'Quiet Mode',
+                      'Pause unread notification badges while keeping alerts in your Notifications tab.',
+                      renderSwitch('settings-quiet-mode-toggle', userPrefs.quietMode, () =>
+                        updateUserPref('quietMode', !userPrefs.quietMode)
+                      )
+                    )}
+                  </section>
+                )}
+
+                {settingsSection === 'privacy' && (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {renderSettingRow(
+                      <EyeOff size={18} />,
+                      'Hide from Search',
+                      'Prevent other users from finding your account through Search (invite links still work).',
+                      renderSwitch(
+                        'settings-hide-from-search-toggle',
+                        isHiddenFromSearch,
+                        async () => {
+                          const nextDiscoverable = isHiddenFromSearch;
+                          setState((prev) => ({
+                            ...prev,
+                            currentUser: prev.currentUser
+                              ? { ...prev.currentUser, is_discoverable: nextDiscoverable ? 1 : 0 }
+                              : prev.currentUser,
+                          }));
+                          const res = await fetch('/api/auth', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              action: 'update_privacy',
+                              isDiscoverable: nextDiscoverable,
+                            }),
+                          });
+                          if (res.ok) {
+                            setState(await res.json());
+                            setSettingsStatusMsg(
+                              nextDiscoverable ? 'Account is now discoverable' : 'Hidden from Search'
+                            );
+                          }
+                        },
+                        'Hide account from search results'
+                      )
+                    )}
+                    {renderSettingRow(
+                      <CheckCircle2 size={18} />,
+                      'Show Activity Status',
+                      'Let your mutuals see when you were recently active in Zones and Chat.',
+                      renderSwitch('settings-activity-status-toggle', userPrefs.showActivityStatus, () =>
+                        updateUserPref('showActivityStatus', !userPrefs.showActivityStatus)
+                      )
+                    )}
+                    {renderSettingRow(
+                      <Shield size={18} />,
+                      'Allow Mutual Zone Invites',
+                      'Allow mutuals to add you directly to Shared Mutual Zones.',
+                      renderSwitch('settings-auto-join-zones-toggle', userPrefs.autoJoinSharedZones, () =>
+                        updateUserPref('autoJoinSharedZones', !userPrefs.autoJoinSharedZones)
+                      )
+                    )}
+                  </section>
+                )}
+
+                {settingsSection === 'feed' && (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {renderSettingRow(
+                      <Clock size={18} />,
+                      'Default Post Duration',
+                      'Choose how long new posts stay visible by default.',
+                      <select
+                        id="settings-default-duration-select"
+                        className="input-field"
+                        style={{ width: 'auto', minWidth: '120px' }}
+                        value={userPrefs.defaultPostDuration}
+                        onChange={(e) =>
+                          updateUserPref(
+                            'defaultPostDuration',
+                            e.target.value as 'forever' | '24' | '168'
+                          )
+                        }
+                      >
+                        <option value="forever">Forever</option>
+                        <option value="24">24 hours</option>
+                        <option value="168">7 days</option>
+                      </select>
+                    )}
+                    {renderSettingRow(
+                      <Sliders size={18} />,
+                      'Show Zone Badges on Posts',
+                      'Display colored Zone pills on each post in your Home feed.',
+                      renderSwitch('settings-show-zone-badges-toggle', userPrefs.showZoneBadges, () =>
+                        updateUserPref('showZoneBadges', !userPrefs.showZoneBadges)
+                      )
+                    )}
+                    {renderSettingRow(
+                      <Video size={18} />,
+                      'Auto-Play Videos',
+                      'Automatically play shared video clips while scrolling.',
+                      renderSwitch('settings-autoplay-videos-toggle', userPrefs.autoPlayVideos, () =>
+                        updateUserPref('autoPlayVideos', !userPrefs.autoPlayVideos)
+                      )
+                    )}
+                  </section>
+                )}
+
+                {settingsSection === 'account' && (
+                  <>
+                    <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      {renderSettingRow(
+                        <div
+                          className="avatar-circle sm"
+                          style={{ backgroundColor: currentUser.avatar_color, overflow: 'hidden' }}
+                        >
+                          {currentUser.avatar_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={currentUser.avatar_url}
+                              alt={currentUser.display_name}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                          ) : (
+                            getInitials(currentUser.display_name)
+                          )}
+                        </div>,
+                        currentUser.display_name.replace(' (You)', ''),
+                        'Edit your profile picture, display name, bio, and avatar color.',
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
+                            setEditBio(currentUser.bio || '');
+                            setEditAvatarColor(currentUser.avatar_color || '#D95D39');
+                            setEditAvatarUrl(currentUser.avatar_url || null);
+                            setIsEditingProfile(true);
+                            setActivePage('profile');
+                          }}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          <Pencil size={13} />
+                          <span>Edit Profile</span>
+                        </button>
+                      )}
+                      {renderSettingRow(
+                        <Copy size={18} />,
+                        'Invite Link',
+                        `Share @${currentUser.username} so friends can connect even if Search is hidden.`,
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = `${window.location.origin}/?invite=${currentUser.username}`;
+                            navigator.clipboard?.writeText(url);
+                            setSettingsStatusMsg('Invite link copied');
+                          }}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          <Copy size={13} />
+                          <span>Copy Link</span>
+                        </button>
+                      )}
+                    </section>
+
+                    <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        <KeyRound size={16} />
+                        <span>Security — Change Password</span>
+                      </div>
+                      <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <input
+                          id="settings-current-password"
+                          type="password"
+                          className="input-field"
+                          placeholder="Current password"
+                          value={currentPasswordInput}
+                          onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                          required
+                        />
+                        <input
+                          id="settings-new-password"
+                          type="password"
+                          className="input-field"
+                          placeholder="New password (min 4 characters)"
+                          value={newPasswordInput}
+                          onChange={(e) => setNewPasswordInput(e.target.value)}
+                          required
+                        />
+                        {passwordChangeErr && (
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-rose-text)' }}>
+                            {passwordChangeErr}
+                          </div>
+                        )}
+                        {passwordChangeMsg && (
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
+                            {passwordChangeMsg}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button id="settings-save-password-btn" type="submit" className="btn btn-primary btn-sm">
+                            Update Password
+                          </button>
+                        </div>
+                      </form>
+                    </section>
+                  </>
+                )}
+
+                {settingsSection === 'session' && (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                    {renderSettingRow(
+                      <Download size={18} />,
+                      'Export Account Data',
+                      'Download a JSON snapshot of your profile, zones, mutuals, and posts.',
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const payload = {
+                            exportedAt: new Date().toISOString(),
+                            user: currentUser,
+                            zones,
+                            mutuals,
+                            posts: allPosts.filter((p) => p.author_id === currentUser.id),
+                          };
+                          const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                            type: 'application/json',
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `zoned-${currentUser.username}-export.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                          setSettingsStatusMsg('Export downloaded');
+                        }}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <Download size={13} />
+                        <span>Export JSON</span>
+                      </button>
+                    )}
+                    {renderSettingRow(
+                      <Sliders size={18} />,
+                      'Reset Local Preferences',
+                      'Restore theme, notification, and feed settings to their defaults.',
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme('light');
+                          setNotifSettings({
+                            connectionRequests: true,
+                            commentsAndReplies: true,
+                            reactions: true,
+                            zoneEvents: true,
+                          });
+                          setUserPrefs({
+                            compactFeed: false,
+                            reduceMotion: false,
+                            quietMode: false,
+                            showActivityStatus: true,
+                            autoJoinSharedZones: true,
+                            defaultPostDuration: 'forever',
+                            showZoneBadges: true,
+                            autoPlayVideos: true,
+                          });
+                          try {
+                            window.localStorage.removeItem('zoned_theme');
+                            window.localStorage.removeItem('zoned_notif_settings');
+                            window.localStorage.removeItem('zoned_user_prefs');
+                          } catch {
+                            // ignore
+                          }
+                          setSettingsStatusMsg('Preferences reset');
+                        }}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    {renderSettingRow(
+                      <LogOut size={18} />,
+                      'Log Out',
+                      'Sign out of your Zoned session on this browser.',
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="btn btn-sm"
+                        style={{
+                          background: '#e11d48',
+                          color: '#ffffff',
+                          borderColor: '#e11d48',
+                        }}
+                      >
+                        <LogOut size={13} />
+                        <span>Log Out</span>
+                      </button>
+                    )}
+                  </section>
+                )}
+              </>
+            );
+          })()}
 
           {/* PAGE 6: BOOKMARKS (Saved Posts & Events) */}
           {activePage === 'bookmarks' && (() => {
