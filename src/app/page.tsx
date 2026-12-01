@@ -1,8 +1,10 @@
+import { connection } from 'next/server';
 import ZonedClient, { type ZonedState } from '@/components/ZonedClient';
 import { getCurrentUser, getFullStateForUser } from '@/lib/zoned';
 import { getDb } from '@/lib/db';
 
 export default async function HomePage() {
+  await connection();
   const user = await getCurrentUser();
   let initialState: ZonedState;
 
