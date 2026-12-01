@@ -3141,11 +3141,23 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         }}
                       />
                     )}
-                    <h1
-                      className="stream-h1"
-                      style={{ color: activeZoneObj ? 'var(--accent-primary)' : 'var(--text-primary)' }}
-                    >
-                      {activeZoneObj ? activeZoneObj.name : 'Home'}
+                    <h1 className="stream-h1 home-all-heading">
+                      <button
+                        id="filter-zone-all"
+                        type="button"
+                        onClick={() => setSelectedZoneFilter('all')}
+                        className={`home-all-trigger ${activeZoneObj ? 'muted' : ''}`}
+                        title="Show all zones"
+                      >
+                        <span>Home</span>
+                        <span className="home-all-sub">· All</span>
+                      </button>
+                      {activeZoneObj && (
+                        <>
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/</span>
+                          <span style={{ color: 'var(--accent-primary)' }}>{activeZoneObj.name}</span>
+                        </>
+                      )}
                     </h1>
                   </div>
                   {activeZoneObj && (
@@ -3165,15 +3177,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 </div>
 
                 <div className="zone-filter-stack" role="tablist" aria-label="Filter feed by Zone">
-                  <button
-                    id="filter-zone-all"
-                    type="button"
-                    onClick={() => setSelectedZoneFilter('all')}
-                    className={`zone-tab-all-big ${selectedZoneFilter === 'all' ? 'active' : ''}`}
-                  >
-                    All
-                  </button>
-
                   <div className="zone-filter-subhead">
                     <span>Zones ({zones.length})</span>
                   </div>
