@@ -116,6 +116,7 @@ export interface FeedPost {
   image_url: string | null;
   video_url?: string | null;
   expires_at?: number | null;
+  is_all_zones?: number | boolean;
   created_at: number;
   author_username: string;
   author_display_name: string;
@@ -836,6 +837,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           imageUrl: postImage,
           videoUrl: postVideo,
           durationHours,
+          allZones: selectedPostZones.length === 0,
           zoneIds: effectiveZoneIds,
         }),
       });
@@ -1895,7 +1897,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
 
           <div className="post-badges">
-            {post.isOwnPost
+            {post.is_all_zones ? (
+              <span
+                className="zone-pill"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                All
+              </span>
+            ) : post.isOwnPost
               ? post.authorTargetZones.map(renderZoneBadge)
               : post.viewerZoneBadges.map(renderZoneBadge)}
 
@@ -4896,6 +4909,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   <div>
                     <strong>{zones.length}</strong>{' '}
                     <span style={{ color: 'var(--text-secondary)' }}>Zones</span>
+                  </div>
+                  <div style={{ marginLeft: 'auto' }}>
+                    <button
+                      id="profile-copy-invite-link-btn"
+                      type="button"
+                      onClick={() => {
+                        const url =
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/?invite=${currentUser.username}`
+                            : `/?invite=${currentUser.username}`;
+                        navigator.clipboard?.writeText(url);
+                        setInviteCopied(true);
+                        window.setTimeout(() => setInviteCopied(false), 2200);
+                      }}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      <Copy size={13} />
+                      <span>{inviteCopied ? 'Copied Invite Link' : 'Copy Invite Link'}</span>
+                    </button>
                   </div>
                 </div>
               </section>

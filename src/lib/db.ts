@@ -237,6 +237,9 @@ function initSchema(db: DatabaseSync) {
   if (!postCols.some((c) => c.name === 'expires_at')) {
     db.exec('ALTER TABLE posts ADD COLUMN expires_at INTEGER DEFAULT NULL;');
   }
+  if (!postCols.some((c) => c.name === 'is_all_zones')) {
+    db.exec('ALTER TABLE posts ADD COLUMN is_all_zones INTEGER NOT NULL DEFAULT 0;');
+  }
 
   // Ensure description column exists on zone_events table and backfill demo descriptions
   const eventCols = db.prepare('PRAGMA table_info(zone_events)').all() as Array<{ name: string }>;

@@ -32,23 +32,25 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Post cannot be empty.' }, { status: 400 });
       }
 
-      // Verify all selected zones belong to the current user (empty selection defaults to all user zones)
+      // Verify all selected zones belong to the current user (empty selection or allZones defaults to all mutuals)
+      const isAllZones = Boolean(body.allZones) || zoneIds.length === 0;
       const validZones = db
         .prepare('SELECT id FROM zones WHERE owner_id = ?')
         .all(user.id) as Array<{ id: string }>;
       const validSet = new Set(validZones.map((z) => z.id));
-      const verifiedZoneIds =
-        zoneIds.length > 0 ? zoneIds.filter((id) => validSet.has(id)) : validZones.map((z) => z.id);
+      const verifiedZoneIds = isAllZones
+        ? validZones.map((z) => z.id)
+        : zoneIds.filter((id) => validSet.has(id));
 
-      if (verifiedZoneIds.length === 0) {
+      if (!isAllZones && verifiedZoneIds.length === 0) {
         return NextResponse.json({ error: 'Invalid Zone selection.' }, { status: 400 });
       }
 
       const postId = `post_${user.id}_${now.toString(36)}`;
       db.prepare(
-        `INSERT INTO posts (id, author_id, content, image_url, video_url, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(postId, user.id, content, imageUrl, videoUrl, expiresAt, now);
+        `INSERT INTO posts (id, author_id, content, image_url, video_url, expires_at, is_all_zones, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(postId, user.id, content, imageUrl, videoUrl, expiresAt, isAllZones ? 1 : 0, now);
 
       const insertPostZone = db.prepare(
         `INSERT INTO post_zones (post_id, zone_id) VALUES (?, ?)`

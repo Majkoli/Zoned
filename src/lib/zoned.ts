@@ -232,6 +232,7 @@ export function getFullStateForUser(userId: string) {
          p.image_url,
          p.video_url,
          p.expires_at,
+         p.is_all_zones,
          p.created_at,
          u.username as author_username,
          u.display_name as author_display_name,
@@ -250,10 +251,13 @@ export function getFullStateForUser(userId: string) {
                SELECT 1 FROM follows f2
                WHERE f2.follower_id = p.author_id AND f2.following_id = ?
              )
-             AND EXISTS (
-               SELECT 1 FROM post_zones pz
-               JOIN zone_members zm ON zm.zone_id = pz.zone_id
-               WHERE pz.post_id = p.id AND zm.member_user_id = ?
+             AND (
+               p.is_all_zones = 1
+               OR EXISTS (
+                 SELECT 1 FROM post_zones pz
+                 JOIN zone_members zm ON zm.zone_id = pz.zone_id
+                 WHERE pz.post_id = p.id AND zm.member_user_id = ?
+               )
              )
            )
          )
@@ -266,6 +270,7 @@ export function getFullStateForUser(userId: string) {
     image_url: string | null;
     video_url: string | null;
     expires_at: number | null;
+    is_all_zones: number;
     created_at: number;
     author_username: string;
     author_display_name: string;
