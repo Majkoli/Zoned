@@ -608,7 +608,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [postVideo, setPostVideo] = useState<string | null>(null);
   const [postDurationOption, setPostDurationOption] = useState<string>('forever');
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
-  const [selectedPostZones, setSelectedPostZones] = useState<string[]>([]);
+  const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() =>
+    (initialState.zones || []).map((z) => z.id)
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -740,7 +742,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const syncNewUserState = (newState: ZonedState) => {
     setState(newState);
     setSelectedZoneFilter('all');
-    setSelectedPostZones([]);
+    setSelectedPostZones((newState.zones || []).map((z) => z.id));
     if (newState.chatThreads && newState.chatThreads.length > 0) {
       setSelectedThreadId(newState.chatThreads[0].id);
     }
@@ -817,6 +819,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postText.trim() && !postImage && !postVideo) return;
+    const isAllSelected =
+      zones.length === 0 ||
+      selectedPostZones.length === 0 ||
+      zones.every((z) => selectedPostZones.includes(z.id));
     const effectiveZoneIds = selectedPostZones.length > 0 ? selectedPostZones : zones.map((z) => z.id);
 
     const durationHours =
@@ -838,7 +844,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           imageUrl: postImage,
           videoUrl: postVideo,
           durationHours,
-          allZones: selectedPostZones.length === 0,
+          allZones: isAllSelected,
           zoneIds: effectiveZoneIds,
         }),
       });
@@ -849,7 +855,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         setPostText('');
         setPostImage(null);
         setPostVideo(null);
-        setSelectedPostZones([]);
+        setSelectedPostZones((data.zones || zones).map((z: ZoneItem) => z.id));
         setIsComposerOpen(false);
       } else {
         setErrorBanner(data.error || 'Could not publish post');
@@ -3674,15 +3680,23 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       <span>Who can see this post:</span>
                     </div>
                     <div className="composer-zone-chips">
-                      <button
-                        id="composer-zone-chip-all"
-                        type="button"
-                        onClick={() => setSelectedPostZones([])}
-                        className={`zone-select-chip ${selectedPostZones.length === 0 ? 'selected' : ''}`}
-                      >
-                        <span>All</span>
-                        {selectedPostZones.length === 0 && <Check size={13} color="var(--accent-primary)" />}
-                      </button>
+                      {(() => {
+                        const allChecked =
+                          zones.length > 0 && zones.every((z) => selectedPostZones.includes(z.id));
+                        return (
+                          <button
+                            id="composer-zone-chip-all"
+                            type="button"
+                            onClick={() =>
+                              setSelectedPostZones(allChecked ? [] : zones.map((z) => z.id))
+                            }
+                            className={`zone-select-chip ${allChecked ? 'selected' : ''}`}
+                          >
+                            <span>All</span>
+                            {allChecked && <Check size={13} color="var(--accent-primary)" />}
+                          </button>
+                        );
+                      })()}
                       {zones.map((z) => {
                         const isSelected = selectedPostZones.includes(z.id);
                         const pal = getZonePalette(z.color);
