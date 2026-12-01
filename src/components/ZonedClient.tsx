@@ -3120,20 +3120,16 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {/* PAGE 1: HOME (Main Feed) */}
           {activePage === 'home' && (() => {
             const zoneCount = zones.length;
-            const bubbleSize = zoneCount <= 6 ? 50 : zoneCount <= 10 ? 46 : 42;
-            const innerCount = Math.min(zoneCount, 5);
-            const innerR =
-              innerCount <= 1 ? 74 : innerCount === 2 ? 76 : innerCount === 3 ? 80 : innerCount === 4 ? 88 : 96;
-            const outerR = innerR + bubbleSize + 10;
+            const bubbleSize = zoneCount <= 6 ? 50 : zoneCount <= 10 ? 44 : 40;
+            const span = zoneCount <= 1 ? 0 : Math.min(Math.PI * 0.92, (zoneCount - 1) * 0.56);
+            const step = zoneCount <= 1 ? 0 : span / (zoneCount - 1);
+            const r =
+              zoneCount <= 1
+                ? 74
+                : Math.max(74, (bubbleSize + 8) / (2 * Math.sin(step / 2)));
 
             const getBubblePos = (idx: number) => {
-              const isOuter = idx >= 5;
-              const ringCount = isOuter ? zoneCount - 5 : innerCount;
-              const ringIdx = isOuter ? idx - 5 : idx;
-              const r = isOuter ? outerR : innerR;
-              const maxSpan = isOuter ? Math.PI * 0.72 : Math.PI * 0.76;
-              const span = ringCount <= 1 ? 0 : Math.min(maxSpan, (ringCount - 1) * 0.56);
-              const angle = ringCount <= 1 ? 0 : -span / 2 + (span * ringIdx) / (ringCount - 1);
+              const angle = zoneCount <= 1 ? 0 : -span / 2 + step * idx;
               return { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
             };
 
