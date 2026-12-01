@@ -3150,7 +3150,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         title="Show all zones"
                       >
                         <span>Home</span>
-                        <span className="home-all-sub">· All</span>
+                        {!activeZoneObj && <span className="home-all-sub">· All</span>}
                       </button>
                       {activeZoneObj && (
                         <>
