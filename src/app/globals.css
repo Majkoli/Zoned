@@ -1697,3 +1697,172 @@ html {
 
 .chat-composer-bar { align-items: center; }
 .chat-tool-btn { flex-shrink: 0; cursor: pointer; }
+
+/* ===== Bottom-Left Logo Popover Menu ===== */
+.logo-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+}
+
+.logo-popover-menu {
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 0;
+  min-width: 164px;
+  padding: 0.38rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  z-index: 70;
+}
+
+.logo-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.52rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.logo-popover-item:hover {
+  background: var(--bg-elevated);
+}
+
+.logo-popover-item.danger {
+  color: #e11d48;
+}
+
+.logo-popover-item.danger:hover {
+  background: rgba(225, 29, 72, 0.1);
+}
+
+/* ===== Dark Theme ===== */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #09090b;
+  --bg-surface: #121216;
+  --bg-elevated: #1c1c22;
+  --bg-subtle: #27272f;
+  --bg-glass: rgba(18, 18, 22, 0.92);
+
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --border-subtle: #27272f;
+  --border-strong: #3f3f46;
+
+  --accent-primary: #fafafa;
+  --accent-primary-hover: #e4e4e7;
+  --accent-primary-soft: rgba(255, 255, 255, 0.08);
+  --accent-border: #3f3f46;
+
+  --zone-amber-bg: rgba(234, 88, 12, 0.16);
+  --zone-amber-text: #fdba74;
+
+  --zone-emerald-bg: rgba(5, 150, 105, 0.16);
+  --zone-emerald-text: #6ee7b7;
+
+  --zone-sky-bg: rgba(2, 132, 199, 0.16);
+  --zone-sky-text: #7dd3fc;
+
+  --zone-rose-bg: rgba(225, 29, 72, 0.16);
+  --zone-rose-text: #fda4af;
+
+  --zone-stone-bg: #27272f;
+  --zone-stone-text: #e4e4e7;
+
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.35), 0 4px 12px -2px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 12px 32px -4px rgba(0, 0, 0, 0.55), 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme='dark'] .app-shell:not(.zone-accent-active) .btn-primary,
+html[data-theme='dark'] .floating-create-post-btn:not([style*='--accent-primary']) {
+  color: #09090b;
+}
+
+html[data-theme='dark'] .app-shell.zone-accent-active .btn-primary {
+  color: #ffffff;
+}
+
+html[data-theme='dark'] .permanent-corner-logo {
+  background: rgba(24, 24, 28, 0.94);
+}
+
+html[data-theme='dark'] .zone-orb-backdrop {
+  background: rgba(9, 9, 11, 0.58);
+}
+
+html[data-theme='dark'] .chat-emoji-picker,
+html[data-theme='dark'] .emoji-picker-popover {
+  background: var(--bg-surface);
+}
+
+html[data-theme='dark'] .input-field,
+html[data-theme='dark'] .composer-textarea {
+  color: var(--text-primary);
+}
+
+/* Settings Theme Switch */
+.theme-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.theme-switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: background var(--transition-smooth), border-color var(--transition-smooth);
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.theme-switch.on {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.theme-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform var(--transition-smooth);
+}
+
+html[data-theme='dark'] .theme-switch.on .theme-switch-thumb {
+  background: #09090b;
+}
+
+.theme-switch.on .theme-switch-thumb {
+  transform: translateX(20px);
+}

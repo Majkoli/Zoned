@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useEffect } from 'react';
 import {
   Home,
   Search,
@@ -30,6 +30,8 @@ import {
   Pencil,
   CornerDownRight,
   Smile,
+  Moon,
+  Sun,
 } from 'lucide-react';
 
 export interface AccountSummary {
@@ -433,10 +435,33 @@ function parseEventTimestamp(dateStr: string): number {
 export default function ZonedClient({ initialState }: { initialState: ZonedState }) {
   const [state, setState] = useState<ZonedState>(initialState);
   const [activePage, setActivePage] = useState<
-    'home' | 'search' | 'chat' | 'notifications' | 'bookmarks' | 'profile'
+    'home' | 'search' | 'chat' | 'notifications' | 'bookmarks' | 'profile' | 'settings'
   >('home');
   const [selectedZoneFilter, setSelectedZoneFilter] = useState<string>('all');
   const [isZoneOrbOpen, setIsZoneOrbOpen] = useState(false);
+  const [isLogoMenuOpen, setIsLogoMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('zoned_theme');
+      if (saved === 'dark' || saved === 'light') {
+        setTheme(saved);
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('zoned_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
   const [bookmarkFilter, setBookmarkFilter] = useState<'all' | 'posts' | 'events'>('all');
 
   // Search state
@@ -3087,6 +3112,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </span>
               <span>Profile</span>
             </button>
+
+            <button
+              id="nav-settings-btn"
+              type="button"
+              onClick={() => setActivePage('settings')}
+              className={`nav-btn ${activePage === 'settings' ? 'active' : ''}`}
+            >
+              <span className="nav-icon-wrap">
+                <Settings size={24} strokeWidth={activePage === 'settings' ? 2.5 : 2} />
+              </span>
+              <span>Settings</span>
+            </button>
           </nav>
         </aside>
 
@@ -4262,6 +4299,65 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             </>
           )}
 
+          {/* PAGE 7: SETTINGS (Appearance & Preferences) */}
+          {activePage === 'settings' && (
+            <>
+              <section className="stream-header-card">
+                <h1 className="stream-h1">Settings</h1>
+                <p className="stream-subtitle">
+                  Customize how Zoned looks and feels on your device.
+                </p>
+              </section>
+
+              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Appearance
+                </div>
+
+                <div className="theme-toggle-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+                    <div
+                      style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '10px',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-primary)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Dark Theme
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        Switch between crisp daylight and low-light dark mode.
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    id="settings-dark-theme-toggle"
+                    type="button"
+                    role="switch"
+                    aria-checked={theme === 'dark'}
+                    onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                    className={`theme-switch ${theme === 'dark' ? 'on' : ''}`}
+                    title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+                  >
+                    <span className="theme-switch-thumb" />
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
+
           {/* PAGE 6: BOOKMARKS (Saved Posts & Events) */}
           {activePage === 'bookmarks' && (() => {
             const bookmarkedPosts = allPosts.filter((p) => isItemBookmarked('post', p.id));
@@ -4941,7 +5037,44 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       )}
 
       {/* PERMANENT BOTTOM-LEFT ZONED LOGO + HOME POST BUTTON */}
+      {isLogoMenuOpen && (
+        <div
+          className="logo-popover-backdrop"
+          onClick={() => setIsLogoMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <div className="permanent-corner-stack">
+        {isLogoMenuOpen && (
+          <div id="logo-popover-menu" className="logo-popover-menu anim-pop-in" role="menu">
+            <button
+              id="logo-menu-home-btn"
+              type="button"
+              onClick={() => {
+                setIsLogoMenuOpen(false);
+                setActivePage('home');
+              }}
+              className="logo-popover-item"
+              role="menuitem"
+            >
+              <Home size={15} />
+              <span>Go to Home</span>
+            </button>
+            <button
+              id="logo-menu-logout-btn"
+              type="button"
+              onClick={() => {
+                setIsLogoMenuOpen(false);
+                handleLogout();
+              }}
+              className="logo-popover-item danger"
+              role="menuitem"
+            >
+              <LogOut size={15} />
+              <span>Log Out</span>
+            </button>
+          </div>
+        )}
         {activePage === 'home' && !isComposerOpen && (
           <button
             id="composer-open-btn"
@@ -4968,7 +5101,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         <button
           id="permanent-bottom-left-logo"
           type="button"
-          onClick={() => setActivePage('home')}
+          onClick={() => setIsLogoMenuOpen((prev) => !prev)}
           className={`permanent-corner-logo ${activeZonePalette ? 'zone-accent-active' : ''}`}
           style={
             activeZonePalette
@@ -4979,7 +5112,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 } as React.CSSProperties)
               : undefined
           }
-          title="Zoned — Go to Home"
+          title="Zoned Menu"
+          aria-expanded={isLogoMenuOpen}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -5046,6 +5180,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         >
           <User size={16} />
           <span>Profile</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePage('settings')}
+          className={`btn ${activePage === 'settings' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+        >
+          <Settings size={16} />
+          <span>Settings</span>
         </button>
       </nav>
     </>
