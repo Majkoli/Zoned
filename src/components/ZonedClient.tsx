@@ -4918,7 +4918,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             title="Create a post"
             aria-label="Create a post"
           >
-            <Plus size={20} />
+            <Plus size={20} strokeWidth={2.4} />
           </button>
         )}
         <button

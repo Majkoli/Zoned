@@ -170,25 +170,29 @@ body {
   flex-shrink: 0;
 }
 
-/* Main 3-Column Layout Shell */
+html {
+  scrollbar-gutter: stable;
+}
+
+/* Main 3-Column Layout Shell (pushed to the left, stable across tabs) */
 .app-shell {
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 1.5rem 1.25rem 5rem 0.65rem;
+  max-width: 1400px;
+  margin: 0;
+  padding: 1.5rem 1.5rem 5rem 0.75rem;
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr) 300px;
+  grid-template-columns: 172px minmax(0, 1fr) 300px;
   gap: 1.85rem;
   align-items: start;
 }
 
 .app-shell.no-right-rail {
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: 172px minmax(0, 1fr);
 }
 
 @media (max-width: 1040px) {
   .app-shell,
   .app-shell.no-right-rail {
-    grid-template-columns: 174px minmax(0, 1fr);
+    grid-template-columns: 172px minmax(0, 1fr);
   }
   .right-rail {
     display: none;
@@ -206,7 +210,7 @@ body {
   }
 }
 
-/* Tall, Skinny Left Rail Navigation (pushed more to the left) */
+/* Tall, Skinny Left Rail Navigation (pushed to the left) */
 .left-rail {
   position: relative;
   min-height: calc(100vh - 3rem);
@@ -224,6 +228,8 @@ body {
 .nav-menu {
   position: fixed;
   top: 1.5rem;
+  left: 0.75rem;
+  width: 164px;
   z-index: 50;
   display: flex;
   flex-direction: column;
@@ -267,23 +273,35 @@ body {
 .permanent-corner-stack {
   position: fixed;
   bottom: 1.35rem;
-  left: 1.35rem;
+  left: 0.75rem;
+  width: 164px;
   z-index: 60;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.75rem;
 }
 
 .floating-create-post-btn {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-float);
+  line-height: 0;
+  box-shadow: 0 8px 20px -4px rgba(9, 9, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.floating-create-post-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 12px 24px -4px rgba(9, 9, 11, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.floating-create-post-btn:active {
+  transform: scale(0.96);
 }
 
 .permanent-corner-logo {
