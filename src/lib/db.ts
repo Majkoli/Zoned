@@ -228,6 +228,9 @@ function initSchema(db: DatabaseSync) {
   if (!userCols.some((c) => c.name === 'avatar_url')) {
     db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT NULL;');
   }
+  if (!userCols.some((c) => c.name === 'is_discoverable')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_discoverable INTEGER NOT NULL DEFAULT 1;');
+  }
 
   // Ensure video_url and expires_at columns exist on posts table
   const postCols = db.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>;

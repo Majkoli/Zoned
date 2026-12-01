@@ -38,6 +38,7 @@ import {
   Copy,
   KeyRound,
   UserMinus,
+  EyeOff,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -195,6 +196,7 @@ export interface ZonedState {
     bio: string;
     avatar_color: string;
     avatar_url?: string | null;
+    is_discoverable?: number;
     last_seen_post_at: number;
     created_at: number;
   } | null;
@@ -5266,6 +5268,66 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     </button>
                   </div>
                 </form>
+              </section>
+
+              <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Privacy
+                </div>
+
+                <div className="theme-toggle-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
+                    <div
+                      style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '10px',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-primary)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <EyeOff size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Hide from Search
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        Prevent other users from finding your account through Search (invite links still work).
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    id="settings-hide-from-search-toggle"
+                    type="button"
+                    role="switch"
+                    aria-checked={currentUser.is_discoverable === 0}
+                    onClick={async () => {
+                      const nextDiscoverable = currentUser.is_discoverable === 0;
+                      const res = await fetch('/api/auth', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          action: 'update_privacy',
+                          isDiscoverable: nextDiscoverable,
+                        }),
+                      });
+                      if (res.ok) {
+                        setState(await res.json());
+                      }
+                    }}
+                    className={`theme-switch ${currentUser.is_discoverable === 0 ? 'on' : ''}`}
+                    title="Hide account from search results"
+                  >
+                    <span className="theme-switch-thumb" />
+                  </button>
+                </div>
               </section>
             </>
           )}

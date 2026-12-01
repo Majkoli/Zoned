@@ -10,6 +10,7 @@ export interface UserRecord {
   bio: string;
   avatar_color: string;
   avatar_url?: string | null;
+  is_discoverable?: number;
   last_seen_post_at: number;
   created_at: number;
 }
@@ -26,7 +27,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
   if (userIdCookie) {
     const user = db
       .prepare(
-        'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
+        'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
       )
       .get(userIdCookie) as UserRecord | undefined;
     if (user) return user;
@@ -34,7 +35,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
 
   const defaultUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get('u_alex') as UserRecord | undefined;
 
@@ -46,7 +47,7 @@ export function getFullStateForUser(userId: string) {
 
   const currentUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, avatar_url, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get(userId) as UserRecord | undefined;
 
@@ -165,6 +166,7 @@ export function getFullStateForUser(userId: string) {
       `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color
        FROM users u
        WHERE u.id != ?
+         AND u.is_discoverable = 1
          AND NOT EXISTS (
            SELECT 1 FROM follows f1
            JOIN follows f2 ON f2.follower_id = u.id AND f2.following_id = ?

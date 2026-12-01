@@ -37,6 +37,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'update_privacy') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      const isDiscoverable = body.isDiscoverable ? 1 : 0;
+      db.prepare('UPDATE users SET is_discoverable = ? WHERE id = ?').run(isDiscoverable, user.id);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'change_password') {
       const user = await getCurrentUser();
       if (!user) {
