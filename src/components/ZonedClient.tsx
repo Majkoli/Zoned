@@ -5594,40 +5594,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   <>
                     <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                       {renderSettingRow(
-                        <div
-                          className="avatar-circle sm"
-                          style={{ backgroundColor: currentUser.avatar_color, overflow: 'hidden' }}
-                        >
-                          {currentUser.avatar_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={currentUser.avatar_url}
-                              alt={currentUser.display_name}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
-                          ) : (
-                            getInitials(currentUser.display_name)
-                          )}
-                        </div>,
-                        currentUser.display_name.replace(' (You)', ''),
-                        'Edit your profile picture, display name, bio, and avatar color.',
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
-                            setEditBio(currentUser.bio || '');
-                            setEditAvatarColor(currentUser.avatar_color || '#D95D39');
-                            setEditAvatarUrl(currentUser.avatar_url || null);
-                            setIsEditingProfile(true);
-                            setActivePage('profile');
-                          }}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          <Pencil size={13} />
-                          <span>Edit Profile</span>
-                        </button>
-                      )}
-                      {renderSettingRow(
                         <Copy size={18} />,
                         'Invite Link',
                         `Share @${currentUser.username} so friends can connect even if Search is hidden.`,
