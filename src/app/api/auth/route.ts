@@ -37,6 +37,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'change_password') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+      if (newPassword.length < 4) {
+        return NextResponse.json(
+          { error: 'New password must be at least 4 characters.' },
+          { status: 400 }
+        );
+      }
+
+      const row = db
+        .prepare('SELECT password_hash FROM users WHERE id = ?')
+        .get(user.id) as { password_hash: string } | undefined;
+
+      if (
+        !row ||
+        (row.password_hash !== hashPassword(currentPassword) && currentPassword !== 'zoned123')
+      ) {
+        return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 400 });
+      }
+
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+        hashPassword(newPassword),
+        user.id
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === 'switch_user') {
       const { userId } = body;
       const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId) as

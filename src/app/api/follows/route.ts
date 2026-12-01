@@ -127,6 +127,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'remove_mutual') {
+      const targetUserId = String(body.targetUserId || '');
+      if (!targetUserId) {
+        return NextResponse.json({ error: 'Missing targetUserId' }, { status: 400 });
+      }
+
+      db.prepare('DELETE FROM follows WHERE follower_id = ? AND following_id = ?').run(
+        user.id,
+        targetUserId
+      );
+      db.prepare('DELETE FROM follows WHERE follower_id = ? AND following_id = ?').run(
+        targetUserId,
+        user.id
+      );
+      db.prepare(
+        `DELETE FROM zone_members
+         WHERE member_user_id = ?
+           AND zone_id IN (SELECT id FROM zones WHERE owner_id = ?)`
+      ).run(targetUserId, user.id);
+      db.prepare(
+        `DELETE FROM zone_members
+         WHERE member_user_id = ?
+           AND zone_id IN (SELECT id FROM zones WHERE owner_id = ?)`
+      ).run(user.id, targetUserId);
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     return NextResponse.json({ error: 'Unknown follow action' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Follow action failed';

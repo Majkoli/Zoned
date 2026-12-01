@@ -71,6 +71,44 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'update_post') {
+      const postId = String(body.postId || '');
+      const content = String(body.content || '').trim();
+      const existing = db
+        .prepare('SELECT id, image_url, video_url FROM posts WHERE id = ? AND author_id = ?')
+        .get(postId, user.id) as { id: string; image_url: string | null; video_url: string | null } | undefined;
+
+      if (!existing) {
+        return NextResponse.json({ error: 'Post not found or not owned by you' }, { status: 404 });
+      }
+      if (!content && !existing.image_url && !existing.video_url) {
+        return NextResponse.json({ error: 'Post content cannot be empty' }, { status: 400 });
+      }
+
+      db.prepare('UPDATE posts SET content = ? WHERE id = ? AND author_id = ?').run(
+        content,
+        postId,
+        user.id
+      );
+
+      if (Array.isArray(body.zoneIds)) {
+        const validZones = db
+          .prepare('SELECT id FROM zones WHERE owner_id = ?')
+          .all(user.id) as Array<{ id: string }>;
+        const validSet = new Set(validZones.map((z) => z.id));
+        const rawIds: string[] = body.zoneIds.map(String);
+        const verified =
+          rawIds.length > 0 ? rawIds.filter((id) => validSet.has(id)) : validZones.map((z) => z.id);
+        if (verified.length > 0) {
+          db.prepare('DELETE FROM post_zones WHERE post_id = ?').run(postId);
+          const ins = db.prepare('INSERT OR IGNORE INTO post_zones (post_id, zone_id) VALUES (?, ?)');
+          for (const zid of verified) ins.run(postId, zid);
+        }
+      }
+
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'toggle_reaction') {
       const { postId, emoji } = body;
       const existing = db
