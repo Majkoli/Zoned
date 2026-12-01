@@ -3120,11 +3120,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {/* PAGE 1: HOME (Main Feed) */}
           {activePage === 'home' && (() => {
             const zoneCount = zones.length;
-            const bubbleSize = zoneCount <= 6 ? 68 : zoneCount <= 10 ? 60 : 52;
-            const minRadius =
-              zoneCount <= 1 ? 92 : (bubbleSize + 14) / (2 * Math.sin(Math.PI / zoneCount));
-            const orbitRadius = Math.max(88, Math.min(165, minRadius));
-            const stageHeight = isZoneOrbOpen ? orbitRadius * 2 + bubbleSize + 28 : 92;
+            const bubbleSize = zoneCount <= 6 ? 50 : zoneCount <= 10 ? 46 : 42;
+            const innerCount = Math.min(zoneCount, 5);
+            const innerR =
+              innerCount <= 1 ? 74 : innerCount === 2 ? 76 : innerCount === 3 ? 80 : innerCount === 4 ? 88 : 96;
+            const outerR = innerR + bubbleSize + 10;
+
+            const getBubblePos = (idx: number) => {
+              const isOuter = idx >= 5;
+              const ringCount = isOuter ? zoneCount - 5 : innerCount;
+              const ringIdx = isOuter ? idx - 5 : idx;
+              const r = isOuter ? outerR : innerR;
+              const maxSpan = isOuter ? Math.PI * 0.72 : Math.PI * 0.76;
+              const span = ringCount <= 1 ? 0 : Math.min(maxSpan, (ringCount - 1) * 0.56);
+              const angle = ringCount <= 1 ? 0 : -span / 2 + (span * ringIdx) / (ringCount - 1);
+              return { x: Math.cos(angle) * r, y: Math.sin(angle) * r };
+            };
+
+            const maxAbsY = zones.reduce((acc, _, idx) => Math.max(acc, Math.abs(getBubblePos(idx).y)), 0);
+            const stageHeight = isZoneOrbOpen ? Math.max(88, Math.round(maxAbsY * 2 + bubbleSize + 18)) : 86;
 
             return (
             <>
@@ -3134,91 +3148,95 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 role="tablist"
                 aria-label="Filter feed by Zone"
               >
-                {zones.map((z, idx) => {
-                  const isSelected = selectedZoneFilter === z.id;
-                  const pal = getZonePalette(z.color);
-                  const angle = -Math.PI / 2 + (2 * Math.PI * idx) / Math.max(zoneCount, 1);
-                  const x = isZoneOrbOpen ? Math.cos(angle) * orbitRadius : 0;
-                  const y = isZoneOrbOpen ? Math.sin(angle) * orbitRadius : 0;
-                  return (
-                    <button
-                      key={z.id}
-                      id={`filter-zone-${z.slug}`}
-                      type="button"
-                      onClick={() => setSelectedZoneFilter(isSelected ? 'all' : z.id)}
-                      className={`zone-orb-bubble ${isSelected ? 'active' : ''}`}
-                      title={isSelected ? `Show all zones` : `Filter by ${z.name}`}
-                      style={{
-                        width: `${bubbleSize}px`,
-                        height: `${bubbleSize}px`,
-                        transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${isZoneOrbOpen ? 1 : 0.35})`,
-                        opacity: isZoneOrbOpen ? 1 : 0,
-                        pointerEvents: isZoneOrbOpen ? 'auto' : 'none',
-                        transitionDelay: isZoneOrbOpen ? `${idx * 24}ms` : '0ms',
-                        background: isSelected ? pal.hex : 'var(--bg-surface)',
-                        borderColor: isSelected ? pal.hex : pal.border,
-                        boxShadow: isSelected ? `0 8px 20px -4px ${pal.border}` : undefined,
-                      }}
-                    >
-                      <span
-                        className="zone-pill-dot"
+                <div className="zone-orb-anchor">
+                  {zones.map((z, idx) => {
+                    const isSelected = selectedZoneFilter === z.id;
+                    const pal = getZonePalette(z.color);
+                    const pos = getBubblePos(idx);
+                    const x = isZoneOrbOpen ? pos.x : 0;
+                    const y = isZoneOrbOpen ? pos.y : 0;
+                    return (
+                      <button
+                        key={z.id}
+                        id={`filter-zone-${z.slug}`}
+                        type="button"
+                        onClick={() => setSelectedZoneFilter(isSelected ? 'all' : z.id)}
+                        className={`zone-orb-bubble ${isSelected ? 'active' : ''}`}
+                        title={isSelected ? 'Show all zones' : `Filter by ${z.name}`}
                         style={{
-                          width: '8px',
-                          height: '8px',
-                          background: isSelected ? '#ffffff' : pal.hex,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span
-                        style={{
-                          fontSize: zoneCount <= 6 ? '0.68rem' : '0.62rem',
-                          fontWeight: 700,
-                          lineHeight: 1.12,
-                          overflow: 'hidden',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          wordBreak: 'break-word',
+                          width: `${bubbleSize}px`,
+                          height: `${bubbleSize}px`,
+                          transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${isZoneOrbOpen ? 1 : 0.25})`,
+                          opacity: isZoneOrbOpen ? 1 : 0,
+                          pointerEvents: isZoneOrbOpen ? 'auto' : 'none',
+                          transitionDelay: isZoneOrbOpen ? `${idx * 28}ms` : '0ms',
+                          background: isSelected ? pal.hex : 'var(--bg-surface)',
+                          borderColor: isSelected ? pal.hex : pal.border,
+                          boxShadow: isSelected ? `0 8px 18px -4px ${pal.border}` : undefined,
                         }}
                       >
-                        {formatZoneLabel(z)}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className="zone-pill-dot"
+                          style={{
+                            width: '7px',
+                            height: '7px',
+                            background: isSelected ? '#ffffff' : pal.hex,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: zoneCount <= 6 ? '0.6rem' : '0.56rem',
+                            fontWeight: 700,
+                            lineHeight: 1.08,
+                            overflow: 'hidden',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {formatZoneLabel(z)}
+                        </span>
+                      </button>
+                    );
+                  })}
 
-                <button
-                  id="filter-zone-all"
-                  type="button"
-                  onClick={() => setIsZoneOrbOpen((prev) => !prev)}
-                  className={`zone-orb-center ${isZoneOrbOpen ? 'open' : ''} ${activeZoneObj ? 'zone-active' : ''}`}
-                  title={isZoneOrbOpen ? 'Collapse zones' : 'Expand zones'}
-                >
-                  {activeZoneObj ? (
-                    <>
-                      <span style={{ fontSize: '0.62rem', fontWeight: 600, opacity: 0.85, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <button
+                    id="filter-zone-all"
+                    type="button"
+                    onClick={() => {
+                      if (selectedZoneFilter !== 'all') {
+                        setSelectedZoneFilter('all');
+                      } else {
+                        setIsZoneOrbOpen((prev) => !prev);
+                      }
+                    }}
+                    className={`zone-orb-center ${isZoneOrbOpen ? 'open' : ''} ${activeZoneObj ? 'zone-active' : ''}`}
+                    title={
+                      activeZoneObj
+                        ? 'Show all zones'
+                        : isZoneOrbOpen
+                          ? 'Collapse zones'
+                          : 'Expand zones'
+                    }
+                  >
+                    {activeZoneObj ? (
+                      <>
+                        <span style={{ fontSize: '0.58rem', fontWeight: 600, opacity: 0.85, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          Home
+                        </span>
+                        <span style={{ fontSize: '0.78rem', fontWeight: 700, lineHeight: 1.1, textAlign: 'center', maxWidth: '64px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {activeZoneObj.name}
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '0.92rem', fontWeight: 700, letterSpacing: '-0.01em' }}>
                         Home
                       </span>
-                      <span style={{ fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.1, textAlign: 'center', maxWidth: '68px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {activeZoneObj.name}
-                      </span>
-                    </>
-                  ) : (
-                    <span style={{ fontSize: '0.94rem', fontWeight: 700, letterSpacing: '-0.01em' }}>
-                      Home
-                    </span>
-                  )}
-                </button>
-
-                {isZoneOrbOpen && activeZoneObj && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedZoneFilter('all')}
-                    className="zone-orb-reset"
-                  >
-                    Show All
+                    )}
                   </button>
-                )}
+                </div>
               </div>
 
               {/* Post Composer */}
