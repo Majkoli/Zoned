@@ -578,6 +578,112 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     });
   };
 
+  const mainStreamRef = useRef<HTMLElement | null>(null);
+  const navHistoryRef = useRef<
+    Array<{ page: typeof activePage; settingsSection: SettingsSection | null; zoneFilter: string }>
+  >([{ page: 'home', settingsSection: null, zoneFilter: 'all' }]);
+  const navIndexRef = useRef(0);
+  const isHistoryNavRef = useRef<'back' | 'forward' | null>(null);
+
+  useEffect(() => {
+    const dir = isHistoryNavRef.current;
+    if (dir) {
+      isHistoryNavRef.current = null;
+      if (!userPrefs.reduceMotion && mainStreamRef.current?.animate) {
+        mainStreamRef.current.animate(
+          [
+            { opacity: 0.65, transform: `translateX(${dir === 'back' ? '-14px' : '14px'})` },
+            { opacity: 1, transform: 'translateX(0)' },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
+      return;
+    }
+
+    const cur = navHistoryRef.current[navIndexRef.current];
+    if (
+      !cur ||
+      cur.page !== activePage ||
+      cur.settingsSection !== settingsSection ||
+      cur.zoneFilter !== selectedZoneFilter
+    ) {
+      navHistoryRef.current = navHistoryRef.current.slice(0, navIndexRef.current + 1);
+      navHistoryRef.current.push({
+        page: activePage,
+        settingsSection,
+        zoneFilter: selectedZoneFilter,
+      });
+      navIndexRef.current = navHistoryRef.current.length - 1;
+      try {
+        window.history.pushState({ zonedNavIndex: navIndexRef.current }, '');
+      } catch {
+        // ignore history errors
+      }
+    }
+  }, [activePage, settingsSection, selectedZoneFilter, userPrefs.reduceMotion]);
+
+  useEffect(() => {
+    try {
+      window.history.replaceState({ zonedNavIndex: 0 }, '');
+    } catch {
+      // ignore
+    }
+
+    const stepHistory = (delta: -1 | 1) => {
+      const targetIdx = navIndexRef.current + delta;
+      if (targetIdx < 0 || targetIdx >= navHistoryRef.current.length) return;
+      navIndexRef.current = targetIdx;
+      const target = navHistoryRef.current[targetIdx];
+      isHistoryNavRef.current = delta < 0 ? 'back' : 'forward';
+      setActivePage(target.page);
+      setSettingsSection(target.settingsSection);
+      setSelectedZoneFilter(target.zoneFilter);
+    };
+
+    const onMouseDownOrAux = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepHistory(-1);
+      } else if (e.button === 4) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepHistory(1);
+      }
+    };
+
+    const onPopState = (e: PopStateEvent) => {
+      const idx = e.state && typeof e.state.zonedNavIndex === 'number' ? e.state.zonedNavIndex : null;
+      if (idx === null || idx < 0 || idx >= navHistoryRef.current.length) return;
+      const dir = idx < navIndexRef.current ? 'back' : 'forward';
+      navIndexRef.current = idx;
+      const target = navHistoryRef.current[idx];
+      isHistoryNavRef.current = dir;
+      setActivePage(target.page);
+      setSettingsSection(target.settingsSection);
+      setSelectedZoneFilter(target.zoneFilter);
+    };
+
+    window.addEventListener('mousedown', onMouseDownOrAux, true);
+    window.addEventListener('auxclick', onMouseDownOrAux, true);
+    window.addEventListener('mouseup', onMouseUp, true);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDownOrAux, true);
+      window.removeEventListener('auxclick', onMouseDownOrAux, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
   // Profile edit state
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showProfileMutuals, setShowProfileMutuals] = useState(false);
@@ -3603,7 +3709,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </aside>
 
         {/* CENTER STREAM */}
-        <main className="center-stream">
+        <main ref={mainStreamRef} className="center-stream">
           {errorBanner && (
             <div
               style={{
