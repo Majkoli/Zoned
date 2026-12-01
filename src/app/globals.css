@@ -730,16 +730,31 @@ html {
   color: var(--text-muted);
 }
 
-/* Radial Home + Right-Side Zone Bubbles Hub */
+/* Radial Home + Right-Side Zone Bubbles Hub (overlay above blurred page) */
 .zone-orb-stage {
   position: relative;
   width: 100%;
+  height: 86px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
   padding-left: 0.25rem;
-  transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
   overflow: visible;
+}
+
+.zone-orb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(250, 250, 249, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fadeInBackdrop 180ms ease both;
+}
+
+@keyframes fadeInBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .zone-orb-anchor {
@@ -747,6 +762,11 @@ html {
   width: 78px;
   height: 78px;
   flex-shrink: 0;
+  z-index: 10;
+}
+
+.zone-orb-anchor.open {
+  z-index: 65;
 }
 
 .zone-orb-center {

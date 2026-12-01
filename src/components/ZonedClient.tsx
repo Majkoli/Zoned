@@ -3134,23 +3134,30 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             };
 
             const maxAbsY = zones.reduce((acc, _, idx) => Math.max(acc, Math.abs(getBubblePos(idx).y)), 0);
-            const stageHeight = isZoneOrbOpen ? Math.max(88, Math.round(maxAbsY * 2 + bubbleSize + 18)) : 86;
+            const yShift = isZoneOrbOpen && maxAbsY > 44 ? Math.min(maxAbsY - 44, 150) : 0;
 
             return (
             <>
+              {isZoneOrbOpen && (
+                <div
+                  className="zone-orb-backdrop"
+                  onClick={() => setIsZoneOrbOpen(false)}
+                  aria-hidden="true"
+                />
+              )}
+
               <div
                 className="zone-orb-stage"
-                style={{ height: `${stageHeight}px` }}
                 role="tablist"
                 aria-label="Filter feed by Zone"
               >
-                <div className="zone-orb-anchor">
+                <div className={`zone-orb-anchor ${isZoneOrbOpen ? 'open' : ''}`}>
                   {zones.map((z, idx) => {
                     const isSelected = selectedZoneFilter === z.id;
                     const pal = getZonePalette(z.color);
                     const pos = getBubblePos(idx);
                     const x = isZoneOrbOpen ? pos.x : 0;
-                    const y = isZoneOrbOpen ? pos.y : 0;
+                    const y = isZoneOrbOpen ? pos.y + yShift : 0;
                     return (
                       <button
                         key={z.id}
@@ -3162,6 +3169,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                         style={{
                           width: `${bubbleSize}px`,
                           height: `${bubbleSize}px`,
+                          overflow: 'hidden',
                           transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${isZoneOrbOpen ? 1 : 0.25})`,
                           opacity: isZoneOrbOpen ? 1 : 0,
                           pointerEvents: isZoneOrbOpen ? 'auto' : 'none',
@@ -3185,7 +3193,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                             fontSize: zoneCount <= 6 ? '0.6rem' : '0.56rem',
                             fontWeight: 700,
                             lineHeight: 1.08,
+                            maxWidth: '100%',
                             overflow: 'hidden',
+                            textOverflow: 'ellipsis',
                             display: '-webkit-box',
                             WebkitLineClamp: 2,
                             WebkitBoxOrient: 'vertical',
