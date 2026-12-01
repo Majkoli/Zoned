@@ -5416,19 +5416,6 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         {isLogoMenuOpen && (
           <div id="logo-popover-menu" className="logo-popover-menu anim-pop-in" role="menu">
             <button
-              id="logo-menu-home-btn"
-              type="button"
-              onClick={() => {
-                setIsLogoMenuOpen(false);
-                setActivePage('home');
-              }}
-              className="logo-popover-item"
-              role="menuitem"
-            >
-              <Home size={15} />
-              <span>Go to Home</span>
-            </button>
-            <button
               id="logo-menu-logout-btn"
               type="button"
               onClick={() => {
