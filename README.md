@@ -7,12 +7,12 @@ Zoned is a private, mutuals-only social web app built around **Zones** — custo
 ## Features
 
 - **Mutuals-Only Network:** Search users, send/accept connection requests, and share only with verified mutual connections.
-- **Zones & Sub-Zones:** Organize mutuals into color-coded Zones and nested sub-zones, filter your Home feed with the radial **Home** bubble menu, and undo accidental Zone deletions.
-- **Posts & Media:** Share text, photos, videos, and optional auto-expiring posts, defaulting to **All** zones unless you choose specific zones.
+- **Zones & Shared Mutual Zones:** Organize mutuals into color-coded Zones and nested sub-zones, or create **Shared Mutual Zones** where a group of mutuals shares a single combined feed. Filter your Home feed with the radial **Home** bubble menu, and undo accidental Zone deletions.
+- **Posts & Media:** Share text, photos, videos, and optional auto-expiring posts, defaulting to **All** owned zones unless you choose specific zones.
 - **Rich Comments & Reactions:** React to posts and comments with emojis, reply in threads, and attach images, videos, or GIFs.
 - **Planned Zone Events:** Create, edit, RSVP to, permanently reject, or restore events shared with specific Zones, with attendee lists and undoable deletion.
 - **Direct & Group Chats:** Message mutuals one-on-one or create Zone-based group chats with one-click Zone member invites, photo/video/GIF sharing, and message reactions.
-- **Bookmarks, Profile & Settings:** Save posts and events to Bookmarks, edit your profile picture, display name, bio, and avatar color, toggle **Dark Theme**, and manage notification preferences.
+- **Bookmarks, Profile & Categorized Settings:** Save posts and events to Bookmarks, edit your profile and manage mutuals from your Profile page, navigate smoothly with Mouse Button 4/5 Back/Forward, and configure **Appearance**, **Notifications**, **Privacy & Safety** (including **Hide from Search**), **Feed & Content**, **Account & Security**, and **Data & Session** from Settings.
 
 ## Tech Stack
 

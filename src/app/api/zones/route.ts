@@ -75,21 +75,33 @@ export async function POST(request: NextRequest) {
         .replace(/^-|-$/g, '');
       const id = `zone_${user.id}_${slug || 'custom'}_${now.toString(36)}`;
 
-      db.prepare(
-        `INSERT INTO zones (id, owner_id, name, slug, color, description, parent_zone_id, is_shared, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, user.id, name, slug || 'custom', resolvedColor, description, parentZoneId, isShared ? 1 : 0, now);
+      db.exec('BEGIN');
+      try {
+        db.prepare(
+          `INSERT INTO zones (id, owner_id, name, slug, color, description, parent_zone_id, is_shared, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(id, user.id, name, slug || 'custom', resolvedColor, description, parentZoneId, isShared ? 1 : 0, now);
 
-      if (isShared) {
-        const insertMember = db.prepare(
-          'INSERT OR IGNORE INTO zone_members (zone_id, member_user_id) VALUES (?, ?)'
-        );
-        insertMember.run(id, user.id);
-        for (const memberId of memberIds) {
-          if (memberId !== user.id) {
-            insertMember.run(id, memberId);
+        if (isShared) {
+          const insertMember = db.prepare(
+            'INSERT OR IGNORE INTO zone_members (zone_id, member_user_id, created_at) VALUES (?, ?, ?)'
+          );
+          insertMember.run(id, user.id, now);
+          const isMutualStmt = db.prepare(
+            `SELECT 1 FROM follows f1
+             JOIN follows f2 ON f2.follower_id = f1.following_id AND f2.following_id = f1.follower_id
+             WHERE f1.follower_id = ? AND f1.following_id = ?`
+          );
+          for (const memberId of memberIds) {
+            if (memberId !== user.id && isMutualStmt.get(user.id, memberId)) {
+              insertMember.run(id, memberId, now);
+            }
           }
         }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
       }
 
       return NextResponse.json(getFullStateForUser(user.id));

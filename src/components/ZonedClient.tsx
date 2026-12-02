@@ -5346,8 +5346,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               },
               {
                 id: 'account',
-                title: 'Account & Profile',
-                desc: 'Edit profile details, change password, and copy invite link.',
+                title: 'Account & Security',
+                desc: 'Change your password and copy your invite link.',
                 badge: `@${currentUser.username}`,
                 icon: <User size={18} />,
               },

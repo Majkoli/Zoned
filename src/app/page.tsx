@@ -1,9 +1,10 @@
+import { Suspense } from 'react';
 import { connection } from 'next/server';
 import ZonedClient, { type ZonedState } from '@/components/ZonedClient';
 import { getCurrentUser, getFullStateForUser } from '@/lib/zoned';
 import { getDb } from '@/lib/db';
 
-export default async function HomePage() {
+async function HomeContent() {
   await connection();
   const user = await getCurrentUser();
   let initialState: ZonedState;
@@ -22,4 +23,12 @@ export default async function HomePage() {
 
   const plainState = JSON.parse(JSON.stringify(initialState)) as ZonedState;
   return <ZonedClient initialState={plainState} />;
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<div style={{ minHeight: '100vh', background: 'var(--bg-canvas)' }} />}>
+      <HomeContent />
+    </Suspense>
+  );
 }

@@ -221,6 +221,12 @@ html {
   transition: border-color var(--transition-smooth);
 }
 
+@media (max-width: 760px) {
+  .left-rail {
+    display: none;
+  }
+}
+
 .app-shell.zone-accent-active .left-rail {
   border-right-color: var(--accent-border);
 }

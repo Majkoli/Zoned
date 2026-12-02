@@ -101,13 +101,26 @@ export async function POST(request: NextRequest) {
 
       if (Array.isArray(body.zoneIds)) {
         const validZones = db
-          .prepare('SELECT id FROM zones WHERE owner_id = ?')
-          .all(user.id) as Array<{ id: string }>;
+          .prepare(
+            `SELECT id, owner_id FROM zones
+             WHERE owner_id = ?
+                OR (is_shared = 1 AND EXISTS (
+                  SELECT 1 FROM zone_members zm WHERE zm.zone_id = zones.id AND zm.member_user_id = ?
+                ))`
+          )
+          .all(user.id, user.id) as Array<{ id: string; owner_id: string }>;
         const validSet = new Set(validZones.map((z) => z.id));
         const rawIds: string[] = body.zoneIds.map(String);
-        const verified =
-          rawIds.length > 0 ? rawIds.filter((id) => validSet.has(id)) : validZones.map((z) => z.id);
-        if (verified.length > 0) {
+        const isAll = rawIds.length === 0;
+        const verified = isAll
+          ? validZones.filter((z) => z.owner_id === user.id).map((z) => z.id)
+          : rawIds.filter((id) => validSet.has(id));
+        if (verified.length > 0 || isAll) {
+          db.prepare('UPDATE posts SET is_all_zones = ? WHERE id = ? AND author_id = ?').run(
+            isAll ? 1 : 0,
+            postId,
+            user.id
+          );
           db.prepare('DELETE FROM post_zones WHERE post_id = ?').run(postId);
           const ins = db.prepare('INSERT OR IGNORE INTO post_zones (post_id, zone_id) VALUES (?, ?)');
           for (const zid of verified) ins.run(postId, zid);
