@@ -1326,6 +1326,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
+  const handleToggleZoneShared = async (zoneId: string, nextShared: boolean) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'toggle_shared',
+        zoneId,
+        isShared: nextShared,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+    } else {
+      setErrorBanner(data.error || 'Could not update Mutual Zone setting');
+    }
+  };
+
   const handleUpdateZoneColor = async (zoneId: string, color: string) => {
     setState((prev) => ({
       ...prev,
@@ -3080,6 +3099,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 </label>
               </div>
             </div>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                color: 'var(--text-primary)',
+                cursor: 'pointer',
+                padding: '0.15rem 0',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={isShared}
+                onChange={() => handleToggleZoneShared(z.id, !isShared)}
+              />
+              <span>Shared Mutual Zone (shared group feed)</span>
+            </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem', paddingTop: '0.15rem' }}>
               <button
                 type="button"

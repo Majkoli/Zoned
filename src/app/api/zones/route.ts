@@ -125,6 +125,43 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'toggle_shared') {
+      const zoneId = String(body.zoneId || '').trim();
+      const nextShared = Boolean(body.isShared);
+      if (!zoneId) {
+        return NextResponse.json({ error: 'zoneId is required' }, { status: 400 });
+      }
+      const zone = db
+        .prepare('SELECT id, owner_id FROM zones WHERE id = ? AND owner_id = ?')
+        .get(zoneId, user.id) as { id: string; owner_id: string } | undefined;
+      if (!zone) {
+        return NextResponse.json({ error: 'Zone not found or not owned by you' }, { status: 404 });
+      }
+      db.exec('BEGIN');
+      try {
+        db.prepare('UPDATE zones SET is_shared = ? WHERE id = ? AND owner_id = ?').run(
+          nextShared ? 1 : 0,
+          zoneId,
+          user.id
+        );
+        if (nextShared) {
+          db.prepare(
+            'INSERT OR IGNORE INTO zone_members (zone_id, member_user_id, created_at) VALUES (?, ?, ?)'
+          ).run(zoneId, user.id, now);
+        } else {
+          db.prepare('DELETE FROM zone_members WHERE zone_id = ? AND member_user_id = ?').run(
+            zoneId,
+            user.id
+          );
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'delete_zone') {
       const { zoneId } = body;
       const zoneCount = (
