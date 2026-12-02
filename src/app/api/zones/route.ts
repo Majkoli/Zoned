@@ -17,10 +17,26 @@ export async function POST(request: NextRequest) {
     if (action === 'toggle_member') {
       const { zoneId, memberUserId } = body;
       const zone = db
-        .prepare('SELECT id FROM zones WHERE id = ? AND owner_id = ?')
-        .get(zoneId, user.id) as { id: string } | undefined;
+        .prepare('SELECT id, owner_id, is_shared, allow_member_invites FROM zones WHERE id = ?')
+        .get(zoneId) as
+        | { id: string; owner_id: string; is_shared: number; allow_member_invites: number }
+        | undefined;
 
       if (!zone) {
+        return NextResponse.json({ error: 'Zone not found' }, { status: 404 });
+      }
+
+      const isOwner = zone.owner_id === user.id;
+      const isSharedMemberInviter =
+        Boolean(zone.is_shared) &&
+        Boolean(zone.allow_member_invites) &&
+        Boolean(
+          db
+            .prepare('SELECT 1 FROM zone_members WHERE zone_id = ? AND member_user_id = ?')
+            .get(zoneId, user.id)
+        );
+
+      if (!isOwner && !isSharedMemberInviter) {
         return NextResponse.json({ error: 'Zone not found or unauthorized' }, { status: 403 });
       }
 
@@ -29,16 +45,73 @@ export async function POST(request: NextRequest) {
         .get(zoneId, memberUserId);
 
       if (exists) {
+        if (!isOwner && memberUserId !== user.id) {
+          return NextResponse.json(
+            { error: 'Only the zone owner can remove other members' },
+            { status: 403 }
+          );
+        }
         db.prepare('DELETE FROM zone_members WHERE zone_id = ? AND member_user_id = ?').run(
           zoneId,
           memberUserId
         );
       } else {
+        if (zone.is_shared) {
+          const targetUser = db
+            .prepare('SELECT auto_join_shared_zones FROM users WHERE id = ?')
+            .get(memberUserId) as { auto_join_shared_zones: number } | undefined;
+          if (targetUser && targetUser.auto_join_shared_zones === 0) {
+            return NextResponse.json(
+              { error: 'This user has disabled automatic Mutual Zone invites.' },
+              { status: 400 }
+            );
+          }
+        }
         db.prepare(
           'INSERT INTO zone_members (zone_id, member_user_id, created_at) VALUES (?, ?, ?)'
         ).run(zoneId, memberUserId, now);
       }
 
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'toggle_member_invites') {
+      const zoneId = String(body.zoneId || '').trim();
+      const allow = Boolean(body.allowMemberInvites);
+      const zone = db
+        .prepare('SELECT id FROM zones WHERE id = ? AND owner_id = ?')
+        .get(zoneId, user.id);
+      if (!zone) {
+        return NextResponse.json({ error: 'Zone not found or unauthorized' }, { status: 403 });
+      }
+      db.prepare('UPDATE zones SET allow_member_invites = ? WHERE id = ? AND owner_id = ?').run(
+        allow ? 1 : 0,
+        zoneId,
+        user.id
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'toggle_mute_zone') {
+      const zoneId = String(body.zoneId || '').trim();
+      if (!zoneId) {
+        return NextResponse.json({ error: 'zoneId is required' }, { status: 400 });
+      }
+      const exists = db
+        .prepare('SELECT 1 FROM zone_mutes WHERE user_id = ? AND zone_id = ?')
+        .get(user.id, zoneId);
+      if (exists) {
+        db.prepare('DELETE FROM zone_mutes WHERE user_id = ? AND zone_id = ?').run(
+          user.id,
+          zoneId
+        );
+      } else {
+        db.prepare('INSERT INTO zone_mutes (user_id, zone_id, created_at) VALUES (?, ?, ?)').run(
+          user.id,
+          zoneId,
+          now
+        );
+      }
       return NextResponse.json(getFullStateForUser(user.id));
     }
 

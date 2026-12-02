@@ -1872,3 +1872,17 @@ html[data-theme='dark'] .theme-switch.on .theme-switch-thumb {
 .theme-switch.on .theme-switch-thumb {
   transform: translateX(20px);
 }
+
+.compact-feed {
+  gap: 0.7rem;
+}
+
+.compact-feed .post-card {
+  padding: 0.75rem 0.9rem;
+  gap: 0.5rem;
+}
+
+.compact-feed .stream-header-card,
+.compact-feed .composer-card {
+  padding: 0.85rem 1rem;
+}

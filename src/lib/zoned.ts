@@ -7,10 +7,12 @@ export interface UserRecord {
   id: string;
   username: string;
   display_name: string;
+  email?: string | null;
   bio: string;
   avatar_color: string;
   avatar_url?: string | null;
   is_discoverable?: number;
+  auto_join_shared_zones?: number;
   last_seen_post_at: number;
   created_at: number;
 }
@@ -27,7 +29,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
   if (userIdCookie) {
     const user = db
       .prepare(
-        'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
+        'SELECT id, username, display_name, email, bio, avatar_color, avatar_url, is_discoverable, auto_join_shared_zones, last_seen_post_at, created_at FROM users WHERE id = ?'
       )
       .get(userIdCookie) as UserRecord | undefined;
     if (user) return user;
@@ -35,7 +37,7 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
 
   const defaultUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, email, bio, avatar_color, avatar_url, is_discoverable, auto_join_shared_zones, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get('u_alex') as UserRecord | undefined;
 
@@ -47,7 +49,7 @@ export function getFullStateForUser(userId: string) {
 
   const currentUser = db
     .prepare(
-      'SELECT id, username, display_name, bio, avatar_color, avatar_url, is_discoverable, last_seen_post_at, created_at FROM users WHERE id = ?'
+      'SELECT id, username, display_name, email, bio, avatar_color, avatar_url, is_discoverable, auto_join_shared_zones, last_seen_post_at, created_at FROM users WHERE id = ?'
     )
     .get(userId) as UserRecord | undefined;
 
@@ -70,7 +72,7 @@ export function getFullStateForUser(userId: string) {
 
   const zones = db
     .prepare(
-      `SELECT id, owner_id, name, slug, color, description, parent_zone_id, is_shared, created_at
+      `SELECT id, owner_id, name, slug, color, description, parent_zone_id, is_shared, allow_member_invites, created_at
        FROM zones
        WHERE owner_id = ?
           OR (is_shared = 1 AND EXISTS (
@@ -87,6 +89,7 @@ export function getFullStateForUser(userId: string) {
     description: string;
     parent_zone_id: string | null;
     is_shared: number;
+    allow_member_invites: number;
     created_at: number;
   }>;
 
@@ -252,6 +255,10 @@ export function getFullStateForUser(userId: string) {
        FROM posts p
        JOIN users u ON u.id = p.author_id
        WHERE (p.expires_at IS NULL OR p.expires_at > ?)
+         AND NOT EXISTS (
+           SELECT 1 FROM user_mutes um
+           WHERE um.user_id = ? AND um.muted_user_id = p.author_id
+         )
          AND (
            p.author_id = ?
            OR (
@@ -281,7 +288,7 @@ export function getFullStateForUser(userId: string) {
            )
          ORDER BY p.created_at DESC`
     )
-    .all(nowTs, userId, userId, userId, userId, userId) as Array<{
+    .all(nowTs, userId, userId, userId, userId, userId, userId) as Array<{
     id: string;
     author_id: string;
     content: string;
@@ -514,6 +521,10 @@ export function getFullStateForUser(userId: string) {
          SELECT 1 FROM zone_event_rejections er
          WHERE er.event_id = e.id AND er.user_id = ?
        )
+         AND NOT EXISTS (
+           SELECT 1 FROM user_mutes um
+           WHERE um.user_id = ? AND um.muted_user_id = e.creator_id
+         )
          AND (
            e.creator_id = ?
            OR (
@@ -534,7 +545,7 @@ export function getFullStateForUser(userId: string) {
          )
        ORDER BY e.created_at ASC`
     )
-    .all(userId, userId, userId, userId, userId) as Array<{
+    .all(userId, userId, userId, userId, userId, userId) as Array<{
     id: string;
     creator_id: string;
     title: string;
@@ -613,14 +624,54 @@ export function getFullStateForUser(userId: string) {
     db.prepare('SELECT COUNT(*) as c FROM posts').get() as { c: number }
   ).c;
 
-  const zonesWithCounts = zones.map((z) => ({
-    ...z,
-    is_shared: Boolean(z.is_shared),
-    isOwner: z.owner_id === userId,
-    memberIds: zoneMemberRows
-      .filter((zm) => zm.zone_id === z.id)
-      .map((zm) => zm.member_user_id),
-  }));
+  const mutedUsers = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.bio, u.avatar_color, u.avatar_url
+       FROM user_mutes um
+       JOIN users u ON u.id = um.muted_user_id
+       WHERE um.user_id = ?
+       ORDER BY um.created_at DESC`
+    )
+    .all(userId) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio: string;
+    avatar_color: string;
+    avatar_url?: string | null;
+  }>;
+  const mutedUserIds = mutedUsers.map((u) => u.id);
+
+  const mutedZoneIds = (
+    db
+      .prepare('SELECT zone_id FROM zone_mutes WHERE user_id = ?')
+      .all(userId) as Array<{ zone_id: string }>
+  ).map((r) => r.zone_id);
+  const mutedZoneSet = new Set(mutedZoneIds);
+
+  const zonesWithCounts = zones.map((z) => {
+    const isShared = Boolean(z.is_shared);
+    const unreadCount =
+      isShared && !mutedZoneSet.has(z.id)
+        ? posts.filter(
+            (p) =>
+              p.author_id !== userId &&
+              p.created_at > currentUser.last_seen_post_at &&
+              p.viewerZoneIds.includes(z.id)
+          ).length
+        : 0;
+    return {
+      ...z,
+      is_shared: isShared,
+      allow_member_invites: Boolean(z.allow_member_invites),
+      isOwner: z.owner_id === userId,
+      isMuted: mutedZoneSet.has(z.id),
+      unreadCount,
+      memberIds: zoneMemberRows
+        .filter((zm) => zm.zone_id === z.id)
+        .map((zm) => zm.member_user_id),
+    };
+  });
 
   const rawRejectedEvents = db
     .prepare(
@@ -712,6 +763,9 @@ export function getFullStateForUser(userId: string) {
     rejectedEvents,
     chatThreads,
     bookmarks,
+    mutedUserIds,
+    mutedUsers,
+    mutedZoneIds,
     stats: {
       visiblePostsCount: posts.length,
       hiddenByZoneOrMutualCount: Math.max(0, totalPostsInSystem - posts.length),

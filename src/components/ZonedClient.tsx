@@ -70,7 +70,10 @@ export interface ZoneItem {
   description: string;
   parent_zone_id: string | null;
   is_shared?: boolean;
+  allow_member_invites?: boolean;
   isOwner?: boolean;
+  isMuted?: boolean;
+  unreadCount?: number;
   created_at: number;
   memberIds: string[];
 }
@@ -199,10 +202,12 @@ export interface ZonedState {
     id: string;
     username: string;
     display_name: string;
+    email?: string | null;
     bio: string;
     avatar_color: string;
     avatar_url?: string | null;
     is_discoverable?: number;
+    auto_join_shared_zones?: number;
     last_seen_post_at: number;
     created_at: number;
   } | null;
@@ -217,6 +222,9 @@ export interface ZonedState {
   rejectedEvents?: ZoneEventItem[];
   chatThreads?: ChatThreadItem[];
   bookmarks?: BookmarkItem[];
+  mutedUserIds?: string[];
+  mutedUsers?: AccountSummary[];
+  mutedZoneIds?: string[];
   stats?: {
     visiblePostsCount: number;
     hiddenByZoneOrMutualCount: number;
@@ -529,6 +537,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     | 'session';
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsStatusMsg, setSettingsStatusMsg] = useState<string | null>(null);
+  const [searchTab, setSearchTab] = useState<'people' | 'posts' | 'events' | 'messages'>('people');
+  const [emailInput, setEmailInput] = useState<string>(initialState.currentUser?.email || '');
+  const [emailStatusMsg, setEmailStatusMsg] = useState<string | null>(null);
+  const [emailErrMsg, setEmailErrMsg] = useState<string | null>(null);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [userPrefs, setUserPrefs] = useState<{
     compactFeed: boolean;
     reduceMotion: boolean;
@@ -779,6 +792,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const [postImage, setPostImage] = useState<string | null>(null);
   const [postVideo, setPostVideo] = useState<string | null>(null);
   const [postDurationOption, setPostDurationOption] = useState<string>('forever');
+  useEffect(() => {
+    setPostDurationOption(userPrefs.defaultPostDuration);
+  }, [userPrefs.defaultPostDuration]);
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
   const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() =>
     (initialState.zones || []).map((z) => z.id)
@@ -1342,6 +1358,88 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setState(data);
     } else {
       setErrorBanner(data.error || 'Could not update Mutual Zone setting');
+    }
+  };
+
+  const handleToggleMuteUser = async (mutedUserId: string) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_mute_user', mutedUserId }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+    } else {
+      setErrorBanner(data.error || 'Could not update mute setting');
+    }
+  };
+
+  const handleToggleMuteZone = async (zoneId: string) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_mute_zone', zoneId }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+    } else {
+      setErrorBanner(data.error || 'Could not mute zone');
+    }
+  };
+
+  const handleToggleMemberInvites = async (zoneId: string, allow: boolean) => {
+    setErrorBanner(null);
+    const res = await fetch('/api/zones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'toggle_member_invites',
+        zoneId,
+        allowMemberInvites: allow,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+    } else {
+      setErrorBanner(data.error || 'Could not update member invite setting');
+    }
+  };
+
+  const handleUpdateEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailErrMsg(null);
+    setEmailStatusMsg(null);
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_email', email: emailInput.trim() }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setState(data);
+      setEmailStatusMsg('Email updated');
+    } else {
+      setEmailErrMsg(data.error || 'Could not update email');
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setErrorBanner(null);
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_account' }),
+    });
+    if (res.ok) {
+      window.location.reload();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setErrorBanner(data.error || 'Could not delete account');
     }
   };
 
@@ -2122,7 +2220,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
 
           <div className="post-badges">
-            {post.is_all_zones ? (
+            {userPrefs.showZoneBadges && (post.is_all_zones ? (
               <span
                 className="zone-pill"
                 style={{
@@ -2135,7 +2233,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </span>
             ) : post.isOwnPost
               ? post.authorTargetZones.map(renderZoneBadge)
-              : post.viewerZoneBadges.map(renderZoneBadge)}
+              : post.viewerZoneBadges.map(renderZoneBadge))}
 
             {post.isOwnPost && (
               <>
@@ -2226,6 +2324,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               src={post.video_url}
               controls
               playsInline
+              autoPlay={userPrefs.autoPlayVideos}
+              muted={userPrefs.autoPlayVideos}
+              loop={userPrefs.autoPlayVideos}
               style={{
                 width: '100%',
                 maxHeight: isCompact ? '240px' : '430px',
@@ -2928,9 +3029,24 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 Shared
               </span>
             )}
+            {isShared && !z.isMuted && (z.unreadCount || 0) > 0 && !userPrefs.quietMode && (
+              <span
+                style={{
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  padding: '0.08rem 0.38rem',
+                  borderRadius: 'var(--radius-pill)',
+                  background: '#ef4444',
+                  color: '#ffffff',
+                }}
+                title={`${z.unreadCount} new post(s) in ${z.name}`}
+              >
+                {z.unreadCount}
+              </span>
+            )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
             {isShared && (
               <button
                 type="button"
@@ -2946,15 +3062,31 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             )}
 
-            {isOwner ? (
+            {isShared && (
+              <button
+                type="button"
+                onClick={() => handleToggleMuteZone(z.id)}
+                className="btn btn-ghost btn-sm"
+                style={{
+                  padding: '0.18rem 0.4rem',
+                  fontSize: '0.68rem',
+                  color: z.isMuted ? 'var(--zone-amber-text)' : 'var(--text-muted)',
+                }}
+                title={z.isMuted ? `Unmute ${z.name}` : `Mute ${z.name} alerts`}
+              >
+                {z.isMuted ? 'Muted' : 'Mute'}
+              </button>
+            )}
+
+            {isOwner || (isShared && z.allow_member_invites) ? (
               <button
                 type="button"
                 onClick={() => setExpandedZoneId(isExpanded ? null : z.id)}
                 className="btn btn-secondary btn-sm"
                 style={{ padding: '0.18rem 0.48rem', fontSize: '0.7rem', background: '#ffffff' }}
-                title="Assign or remove connections in this Zone"
+                title={isOwner ? 'Assign or remove connections in this Zone' : 'Invite mutuals to this Shared Zone'}
               >
-                {isExpanded ? 'Done' : `People (${isShared ? z.memberIds.length : members.length})`}
+                {isExpanded ? 'Done' : isOwner ? `People (${isShared ? z.memberIds.length : members.length})` : `Invite (${z.memberIds.length})`}
               </button>
             ) : (
               <span
@@ -3118,6 +3250,27 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               />
               <span>Shared Mutual Zone (shared group feed)</span>
             </label>
+            {isShared && (
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  fontSize: '0.7rem',
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  paddingLeft: '0.2rem',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(z.allow_member_invites)}
+                  onChange={() => handleToggleMemberInvites(z.id, !z.allow_member_invites)}
+                />
+                <span>Allow members to invite their mutuals</span>
+              </label>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem', paddingTop: '0.15rem' }}>
               <button
                 type="button"
@@ -3654,7 +3807,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             >
               <span className="nav-icon-wrap">
                 <Home size={24} strokeWidth={activePage === 'home' ? 2.5 : 2} />
-                {hasNewInFeed && <span className="nav-icon-dot" />}
+                {hasNewInFeed && !userPrefs.quietMode && <span className="nav-icon-dot" />}
               </span>
               <span>Home</span>
             </button>
@@ -3686,7 +3839,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             >
               <span className="nav-icon-wrap">
                 <MessageCircle size={24} strokeWidth={activePage === 'chat' ? 2.5 : 2} />
-                {totalUnreadChats > 0 && (
+                {totalUnreadChats > 0 && !userPrefs.quietMode && (
                   <span className="nav-icon-badge">{totalUnreadChats}</span>
                 )}
               </span>
@@ -3701,7 +3854,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             >
               <span className="nav-icon-wrap">
                 <Bell size={24} strokeWidth={activePage === 'notifications' ? 2.5 : 2} />
-                {incomingRequests.length > 0 && (
+                {incomingRequests.length > 0 && !userPrefs.quietMode && (
                   <span className="nav-icon-badge">{incomingRequests.length}</span>
                 )}
               </span>
@@ -3747,7 +3900,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </aside>
 
         {/* CENTER STREAM */}
-        <main ref={mainStreamRef} className="center-stream">
+        <main
+          ref={mainStreamRef}
+          className={`center-stream ${userPrefs.compactFeed ? 'compact-feed' : ''}`}
+        >
           {errorBanner && (
             <div
               style={{
@@ -4176,176 +4332,306 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   <input
                     id="user-search-input"
                     className="input-field"
-                    placeholder="Search by username or name..."
+                    placeholder={
+                      searchTab === 'people'
+                        ? 'Search by username or name...'
+                        : searchTab === 'posts'
+                          ? 'Search posts by text or author...'
+                          : searchTab === 'events'
+                            ? 'Search planned events by title, location, or description...'
+                            : 'Search chat messages...'
+                    }
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
                 </div>
-              </section>
-
-              {pendingInviteUsername && pendingInviteUsername !== currentUser.username && (
-                <section
-                  className="matrix-card"
-                  style={{ borderColor: 'var(--accent-primary)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}
-                >
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
-                    You were invited by <strong>@{pendingInviteUsername}</strong>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.45rem' }}>
+                <div className="zone-filter-tabs" style={{ marginTop: '0.55rem' }}>
+                  {(['people', 'posts', 'events', 'messages'] as const).map((tab) => (
                     <button
+                      key={tab}
+                      id={`search-tab-${tab}`}
                       type="button"
-                      onClick={async () => {
-                        await fetch('/api/follows', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ action: 'follow', username: pendingInviteUsername }),
-                        }).then(async (r) => {
-                          if (r.ok) setState(await r.json());
-                        });
-                        setPendingInviteUsername(null);
-                      }}
-                      className="btn btn-primary btn-sm"
+                      onClick={() => setSearchTab(tab)}
+                      className={`zone-tab ${searchTab === tab ? 'active' : ''}`}
+                      style={{ textTransform: 'capitalize' }}
                     >
-                      Connect with @{pendingInviteUsername}
+                      {tab}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingInviteUsername(null)}
-                      className="btn btn-ghost btn-sm"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              <section className="matrix-card">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: '210px', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                    <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Invite a Friend</h2>
-                    <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                      Share your personal invite link or QR code so friends can connect with you as soon as they join.
-                    </p>
-                    <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
-                      <button
-                        id="copy-invite-link-btn"
-                        type="button"
-                        onClick={() => {
-                          const url =
-                            typeof window !== 'undefined'
-                              ? `${window.location.origin}/?invite=${currentUser.username}`
-                              : `/?invite=${currentUser.username}`;
-                          navigator.clipboard?.writeText(url);
-                          setInviteCopied(true);
-                          window.setTimeout(() => setInviteCopied(false), 2200);
-                        }}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        <Copy size={13} />
-                        <span>{inviteCopied ? 'Copied Invite Link' : 'Copy Invite Link'}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      padding: '0.5rem',
-                      borderRadius: '12px',
-                      background: '#ffffff',
-                      border: '1px solid var(--border-subtle)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <QRCodeSVG
-                      value={
-                        typeof window !== 'undefined'
-                          ? `${window.location.origin}/?invite=${currentUser.username}`
-                          : `https://zoned.app/?invite=${currentUser.username}`
-                      }
-                      size={76}
-                    />
-                  </div>
+                  ))}
                 </div>
               </section>
 
-              <section className="matrix-card">
-                <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>
-                  Suggested People ({matchingCandidates.length})
-                </h2>
+              {searchTab === 'people' && (
+                <>
+                  {pendingInviteUsername && pendingInviteUsername !== currentUser.username && (
+                    <section
+                      className="matrix-card"
+                      style={{ borderColor: 'var(--accent-primary)', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}
+                    >
+                      <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                        You were invited by <strong>@{pendingInviteUsername}</strong>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch('/api/follows', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ action: 'follow', username: pendingInviteUsername }),
+                            }).then(async (r) => {
+                              if (r.ok) setState(await r.json());
+                            });
+                            setPendingInviteUsername(null);
+                          }}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Connect with @{pendingInviteUsername}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingInviteUsername(null)}
+                          className="btn btn-ghost btn-sm"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </section>
+                  )}
 
-                {matchingCandidates.length === 0 ? (
-                  <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                    No matching users found.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                    {matchingCandidates.map((candidate) => (
-                      <div key={candidate.id} className="mutual-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <div className="avatar-circle sm" style={{ backgroundColor: candidate.avatar_color }}>
-                            {getInitials(candidate.display_name)}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 650, fontSize: '0.94rem' }}>
-                              {candidate.display_name}{' '}
-                              <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
-                                @{candidate.username}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
-                              {candidate.mutualFriendsCount > 0 ? (
-                                <strong style={{ color: 'var(--text-primary)' }}>
-                                  {candidate.mutualFriendsCount} mutual{' '}
-                                  {candidate.mutualFriendsCount === 1 ? 'friend' : 'friends'}
-                                </strong>
-                              ) : (
-                                <span>0 mutual friends</span>
-                              )}
-                              {candidate.mutualFriendNames.length > 0 && (
-                                <span> ({candidate.mutualFriendNames.join(', ')})</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div>
-                          {candidate.connectionStatus === 'outgoing' ? (
-                            <span
-                              style={{
-                                fontSize: '0.78rem',
-                                fontWeight: 600,
-                                padding: '0.35rem 0.75rem',
-                                borderRadius: 'var(--radius-sm)',
-                                background: 'var(--bg-elevated)',
-                                color: 'var(--text-secondary)',
-                              }}
-                            >
-                              Requested
-                            </span>
-                          ) : candidate.connectionStatus === 'incoming' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleFollowUser(candidate.id)}
-                              className="btn btn-primary btn-sm"
-                            >
-                              Accept Request
-                            </button>
-                          ) : (
-                            <button
-                              id={`search-add-${candidate.username}`}
-                              type="button"
-                              onClick={() => handleFollowUser(candidate.id)}
-                              className="btn btn-primary btn-sm"
-                            >
-                              <UserPlus size={14} />
-                              <span>Add</span>
-                            </button>
-                          )}
+                  <section className="matrix-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '210px', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Invite a Friend</h2>
+                        <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                          Share your personal invite link or QR code so friends can connect with you as soon as they join.
+                        </p>
+                        <div style={{ display: 'flex', gap: '0.45rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                          <button
+                            id="copy-invite-link-btn"
+                            type="button"
+                            onClick={() => {
+                              const url =
+                                typeof window !== 'undefined'
+                                  ? `${window.location.origin}/?invite=${currentUser.username}`
+                                  : `/?invite=${currentUser.username}`;
+                              navigator.clipboard?.writeText(url);
+                              setInviteCopied(true);
+                              window.setTimeout(() => setInviteCopied(false), 2200);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            <Copy size={13} />
+                            <span>{inviteCopied ? 'Copied Invite Link' : 'Copy Invite Link'}</span>
+                          </button>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+                      <div
+                        style={{
+                          padding: '0.5rem',
+                          borderRadius: '12px',
+                          background: '#ffffff',
+                          border: '1px solid var(--border-subtle)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <QRCodeSVG
+                          value={
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/?invite=${currentUser.username}`
+                              : `https://zoned.app/?invite=${currentUser.username}`
+                          }
+                          size={76}
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="matrix-card">
+                    <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>
+                      Suggested People ({matchingCandidates.length})
+                    </h2>
+
+                    {matchingCandidates.length === 0 ? (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                        No matching users found.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        {matchingCandidates.map((candidate) => (
+                          <div key={candidate.id} className="mutual-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                              <div className="avatar-circle sm" style={{ backgroundColor: candidate.avatar_color }}>
+                                {getInitials(candidate.display_name)}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 650, fontSize: '0.94rem' }}>
+                                  {candidate.display_name}{' '}
+                                  <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
+                                    @{candidate.username}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
+                                  {candidate.mutualFriendsCount > 0 ? (
+                                    <strong style={{ color: 'var(--text-primary)' }}>
+                                      {candidate.mutualFriendsCount} mutual{' '}
+                                      {candidate.mutualFriendsCount === 1 ? 'friend' : 'friends'}
+                                    </strong>
+                                  ) : (
+                                    <span>0 mutual friends</span>
+                                  )}
+                                  {candidate.mutualFriendNames.length > 0 && (
+                                    <span> ({candidate.mutualFriendNames.join(', ')})</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div>
+                              {candidate.connectionStatus === 'outgoing' ? (
+                                <span
+                                  style={{
+                                    fontSize: '0.78rem',
+                                    fontWeight: 600,
+                                    padding: '0.35rem 0.75rem',
+                                    borderRadius: 'var(--radius-sm)',
+                                    background: 'var(--bg-elevated)',
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  Requested
+                                </span>
+                              ) : candidate.connectionStatus === 'incoming' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleFollowUser(candidate.id)}
+                                  className="btn btn-primary btn-sm"
+                                >
+                                  Accept Request
+                                </button>
+                              ) : (
+                                <button
+                                  id={`search-add-${candidate.username}`}
+                                  type="button"
+                                  onClick={() => handleFollowUser(candidate.id)}
+                                  className="btn btn-primary btn-sm"
+                                >
+                                  <UserPlus size={14} />
+                                  <span>Add</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {searchTab === 'posts' && (() => {
+                const q = searchQuery.trim().toLowerCase();
+                const matchedPosts = allPosts.filter(
+                  (p) =>
+                    !q ||
+                    p.content.toLowerCase().includes(q) ||
+                    p.author_display_name.toLowerCase().includes(q) ||
+                    p.author_username.toLowerCase().includes(q)
+                );
+                return matchedPosts.length === 0 ? (
+                  <section className="matrix-card">
+                    <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                      No matching posts found.
+                    </p>
+                  </section>
+                ) : (
+                  matchedPosts.map((p) => renderPostCard(p))
+                );
+              })()}
+
+              {searchTab === 'events' && (() => {
+                const q = searchQuery.trim().toLowerCase();
+                const matchedEvents = allEvents.filter(
+                  (ev) =>
+                    !q ||
+                    ev.title.toLowerCase().includes(q) ||
+                    ev.location.toLowerCase().includes(q) ||
+                    (ev.description || '').toLowerCase().includes(q) ||
+                    ev.creator_username.toLowerCase().includes(q)
+                );
+                return (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>
+                      Matching Events ({matchedEvents.length})
+                    </h2>
+                    {matchedEvents.length === 0 ? (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                        No matching events found.
+                      </p>
+                    ) : (
+                      matchedEvents.map(renderEventCard)
+                    )}
+                  </section>
+                );
+              })()}
+
+              {searchTab === 'messages' && (() => {
+                const q = searchQuery.trim().toLowerCase();
+                const matchedMsgs: Array<{
+                  threadId: string;
+                  threadName: string;
+                  msg: ChatThreadItem['messages'][number];
+                }> = [];
+                for (const t of chatThreads) {
+                  for (const m of t.messages) {
+                    if (
+                      !q ||
+                      m.content.toLowerCase().includes(q) ||
+                      m.sender_display_name.toLowerCase().includes(q) ||
+                      t.name.toLowerCase().includes(q)
+                    ) {
+                      matchedMsgs.push({ threadId: t.id, threadName: t.name, msg: m });
+                    }
+                  }
+                }
+                return (
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>
+                      Matching Messages ({matchedMsgs.length})
+                    </h2>
+                    {matchedMsgs.length === 0 ? (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                        No matching chat messages found.
+                      </p>
+                    ) : (
+                      matchedMsgs.slice(0, 30).map(({ threadId, threadName, msg }) => (
+                        <button
+                          key={msg.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedThreadId(threadId);
+                            setActivePage('chat');
+                          }}
+                          className="mutual-row"
+                          style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {msg.sender_display_name} · <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{threadName}</span>
+                            </div>
+                            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
+                              {msg.content || '(Attachment)'}
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                            Open
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </section>
+                );
+              })()}
             </>
           )}
 
@@ -4820,7 +5106,19 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           {activePage === 'notifications' && (
             <>
               <section className="stream-header-card">
-                <h1 className="stream-h1">Notifications</h1>
+                <div className="stream-title-row">
+                  <h1 className="stream-h1">Notifications</h1>
+                  <button
+                    id="notifications-mark-all-read-btn"
+                    type="button"
+                    onClick={handleMarkCaughtUp}
+                    className="btn btn-secondary btn-sm"
+                    title="Mark all feed and notification activity as read"
+                  >
+                    <Check size={13} />
+                    <span>Mark all read</span>
+                  </button>
+                </div>
               </section>
 
               {incomingRequests.length > 0 && (
@@ -5284,29 +5582,43 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       </p>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                        {mutuals.map((m) => (
-                          <div key={m.id} className="mutual-row">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                              <div className="avatar-circle sm" style={{ backgroundColor: m.avatar_color }}>
-                                {getInitials(m.display_name)}
+                        {mutuals.map((m) => {
+                          const isMuted = (state.mutedUserIds || []).includes(m.id);
+                          return (
+                            <div key={m.id} className="mutual-row">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                                <div className="avatar-circle sm" style={{ backgroundColor: m.avatar_color }}>
+                                  {getInitials(m.display_name)}
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{m.display_name}</div>
+                                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{m.username}</div>
+                                </div>
                               </div>
-                              <div>
-                                <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{m.display_name}</div>
-                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{m.username}</div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMuteUser(m.id)}
+                                  className="btn btn-secondary btn-sm"
+                                  style={isMuted ? { color: 'var(--zone-amber-text)' } : undefined}
+                                  title={isMuted ? `Unmute @${m.username}` : `Mute @${m.username}'s posts and events`}
+                                >
+                                  {isMuted ? 'Unmute' : 'Mute'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMutual(m.id)}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ color: 'var(--zone-rose-text)' }}
+                                  title={`Remove @${m.username}`}
+                                >
+                                  <UserMinus size={13} />
+                                  <span>Remove</span>
+                                </button>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMutual(m.id)}
-                              className="btn btn-ghost btn-sm"
-                              style={{ color: 'var(--zone-rose-text)' }}
-                              title={`Remove @${m.username}`}
-                            >
-                              <UserMinus size={13} />
-                              <span>Remove</span>
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -5639,7 +5951,8 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 )}
 
                 {settingsSection === 'privacy' && (
-                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                  <>
+                    <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                     {renderSettingRow(
                       <EyeOff size={18} />,
                       'Hide from Search',
@@ -5685,11 +5998,70 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       <Shield size={18} />,
                       'Allow Mutual Zone Invites',
                       'Allow mutuals to add you directly to Shared Mutual Zones.',
-                      renderSwitch('settings-auto-join-zones-toggle', userPrefs.autoJoinSharedZones, () =>
-                        updateUserPref('autoJoinSharedZones', !userPrefs.autoJoinSharedZones)
+                      renderSwitch(
+                        'settings-auto-join-zones-toggle',
+                        currentUser.auto_join_shared_zones !== 0,
+                        async () => {
+                          const nextVal = currentUser.auto_join_shared_zones === 0;
+                          setState((prev) => ({
+                            ...prev,
+                            currentUser: prev.currentUser
+                              ? { ...prev.currentUser, auto_join_shared_zones: nextVal ? 1 : 0 }
+                              : prev.currentUser,
+                          }));
+                          const res = await fetch('/api/auth', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              action: 'update_privacy',
+                              autoJoinSharedZones: nextVal,
+                            }),
+                          });
+                          if (res.ok) {
+                            setState(await res.json());
+                            setSettingsStatusMsg(
+                              nextVal ? 'Mutual Zone invites enabled' : 'Mutual Zone invites paused'
+                            );
+                          }
+                        }
                       )
                     )}
                   </section>
+
+                  <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Muted Users ({(state.mutedUsers || []).length})
+                    </div>
+                    {(state.mutedUsers || []).length === 0 ? (
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        You haven&apos;t muted anyone. You can mute mutuals from your Profile → Mutuals list.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                        {(state.mutedUsers || []).map((mu) => (
+                          <div key={mu.id} className="mutual-row">
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                              <div className="avatar-circle sm" style={{ backgroundColor: mu.avatar_color }}>
+                                {getInitials(mu.display_name)}
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{mu.display_name}</div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{mu.username}</div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleMuteUser(mu.id)}
+                              className="btn btn-secondary btn-sm"
+                            >
+                              Unmute
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                  </>
                 )}
 
                 {settingsSection === 'feed' && (
@@ -5754,6 +6126,38 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           <span>Copy Link</span>
                         </button>
                       )}
+                    </section>
+
+                    <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                      <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Email Address
+                      </div>
+                      <form onSubmit={handleUpdateEmail} style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        <input
+                          id="settings-email-input"
+                          type="email"
+                          className="input-field"
+                          placeholder="you@example.com"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          required
+                        />
+                        {emailErrMsg && (
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-rose-text)' }}>
+                            {emailErrMsg}
+                          </div>
+                        )}
+                        {emailStatusMsg && (
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--zone-emerald-text)' }}>
+                            {emailStatusMsg}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button id="settings-save-email-btn" type="submit" className="btn btn-secondary btn-sm">
+                            Update Email
+                          </button>
+                        </div>
+                      </form>
                     </section>
 
                     <section className="matrix-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -5878,16 +6282,55 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="btn btn-sm"
-                        style={{
-                          background: '#e11d48',
-                          color: '#ffffff',
-                          borderColor: '#e11d48',
-                        }}
+                        className="btn btn-secondary btn-sm"
                       >
                         <LogOut size={13} />
                         <span>Log Out</span>
                       </button>
+                    )}
+                    {renderSettingRow(
+                      <Trash2 size={18} />,
+                      'Delete Account',
+                      'Permanently delete your account, zones, posts, and messages.',
+                      confirmDeleteAccount ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteAccount(false)}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            id="settings-confirm-delete-account-btn"
+                            type="button"
+                            onClick={handleDeleteAccount}
+                            className="btn btn-sm"
+                            style={{
+                              background: '#e11d48',
+                              color: '#ffffff',
+                              borderColor: '#e11d48',
+                            }}
+                          >
+                            Confirm Delete
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          id="settings-delete-account-btn"
+                          type="button"
+                          onClick={() => setConfirmDeleteAccount(true)}
+                          className="btn btn-sm"
+                          style={{
+                            background: '#e11d48',
+                            color: '#ffffff',
+                            borderColor: '#e11d48',
+                          }}
+                        >
+                          <Trash2 size={13} />
+                          <span>Delete</span>
+                        </button>
+                      )
                     )}
                   </section>
                 )}

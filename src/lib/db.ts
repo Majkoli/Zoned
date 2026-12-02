@@ -231,6 +231,9 @@ function initSchema(db: DatabaseSync) {
   if (!userCols.some((c) => c.name === 'is_discoverable')) {
     db.exec('ALTER TABLE users ADD COLUMN is_discoverable INTEGER NOT NULL DEFAULT 1;');
   }
+  if (!userCols.some((c) => c.name === 'auto_join_shared_zones')) {
+    db.exec('ALTER TABLE users ADD COLUMN auto_join_shared_zones INTEGER NOT NULL DEFAULT 1;');
+  }
 
   // Ensure video_url and expires_at columns exist on posts table
   const postCols = db.prepare('PRAGMA table_info(posts)').all() as Array<{ name: string }>;
@@ -247,6 +250,29 @@ function initSchema(db: DatabaseSync) {
   if (!zoneCols.some((c) => c.name === 'is_shared')) {
     db.exec('ALTER TABLE zones ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0;');
   }
+  if (!zoneCols.some((c) => c.name === 'allow_member_invites')) {
+    db.exec('ALTER TABLE zones ADD COLUMN allow_member_invites INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_mutes (
+      user_id TEXT NOT NULL,
+      muted_user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, muted_user_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (muted_user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS zone_mutes (
+      user_id TEXT NOT NULL,
+      zone_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, zone_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (zone_id) REFERENCES zones(id) ON DELETE CASCADE
+    );
+  `);
 
   // Ensure description column exists on zone_events table and backfill demo descriptions
   const eventCols = db.prepare('PRAGMA table_info(zone_events)').all() as Array<{ name: string }>;

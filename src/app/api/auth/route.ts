@@ -42,9 +42,75 @@ export async function POST(request: NextRequest) {
       if (!user) {
         return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
       }
-      const isDiscoverable = body.isDiscoverable ? 1 : 0;
-      db.prepare('UPDATE users SET is_discoverable = ? WHERE id = ?').run(isDiscoverable, user.id);
+      if (typeof body.isDiscoverable === 'boolean') {
+        const isDiscoverable = body.isDiscoverable ? 1 : 0;
+        db.prepare('UPDATE users SET is_discoverable = ? WHERE id = ?').run(isDiscoverable, user.id);
+      }
+      if (typeof body.autoJoinSharedZones === 'boolean') {
+        const autoJoin = body.autoJoinSharedZones ? 1 : 0;
+        db.prepare('UPDATE users SET auto_join_shared_zones = ? WHERE id = ?').run(autoJoin, user.id);
+      }
       return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'update_email') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
+      }
+      const conflict = db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id != ?')
+        .get(email, user.id);
+      if (conflict) {
+        return NextResponse.json({ error: 'That email is already in use.' }, { status: 409 });
+      }
+      db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'toggle_mute_user') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      const mutedUserId = String(body.mutedUserId || '').trim();
+      if (!mutedUserId || mutedUserId === user.id) {
+        return NextResponse.json({ error: 'Invalid user to mute' }, { status: 400 });
+      }
+      const exists = db
+        .prepare('SELECT 1 FROM user_mutes WHERE user_id = ? AND muted_user_id = ?')
+        .get(user.id, mutedUserId);
+      if (exists) {
+        db.prepare('DELETE FROM user_mutes WHERE user_id = ? AND muted_user_id = ?').run(
+          user.id,
+          mutedUserId
+        );
+      } else {
+        db.prepare(
+          'INSERT INTO user_mutes (user_id, muted_user_id, created_at) VALUES (?, ?, ?)'
+        ).run(user.id, mutedUserId, Date.now());
+      }
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'delete_account') {
+      const user = await getCurrentUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+      }
+      db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+      const res = NextResponse.json({ ok: true });
+      res.cookies.set(SESSION_COOKIE, 'logged_out', {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+      return res;
     }
 
     if (action === 'change_password') {
