@@ -593,10 +593,16 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
   const mainStreamRef = useRef<HTMLElement | null>(null);
   const navHistoryRef = useRef<
-    Array<{ page: typeof activePage; settingsSection: SettingsSection | null; zoneFilter: string }>
-  >([{ page: 'home', settingsSection: null, zoneFilter: 'all' }]);
+    Array<{
+      page: typeof activePage;
+      settingsSection: SettingsSection | null;
+      zoneFilter: string;
+      profileUserId: string | null;
+    }>
+  >([{ page: 'home', settingsSection: null, zoneFilter: 'all', profileUserId: null }]);
   const navIndexRef = useRef(0);
   const isHistoryNavRef = useRef<'back' | 'forward' | null>(null);
+  const [viewingProfileUserId, setViewingProfileUserId] = useState<string | null>(null);
 
   useEffect(() => {
     const dir = isHistoryNavRef.current;
@@ -619,13 +625,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       !cur ||
       cur.page !== activePage ||
       cur.settingsSection !== settingsSection ||
-      cur.zoneFilter !== selectedZoneFilter
+      cur.zoneFilter !== selectedZoneFilter ||
+      cur.profileUserId !== viewingProfileUserId
     ) {
       navHistoryRef.current = navHistoryRef.current.slice(0, navIndexRef.current + 1);
       navHistoryRef.current.push({
         page: activePage,
         settingsSection,
         zoneFilter: selectedZoneFilter,
+        profileUserId: viewingProfileUserId,
       });
       navIndexRef.current = navHistoryRef.current.length - 1;
       try {
@@ -634,7 +642,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         // ignore history errors
       }
     }
-  }, [activePage, settingsSection, selectedZoneFilter, userPrefs.reduceMotion]);
+  }, [activePage, settingsSection, selectedZoneFilter, viewingProfileUserId, userPrefs.reduceMotion]);
 
   useEffect(() => {
     try {
@@ -652,6 +660,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setActivePage(target.page);
       setSettingsSection(target.settingsSection);
       setSelectedZoneFilter(target.zoneFilter);
+      setViewingProfileUserId(target.profileUserId ?? null);
     };
 
     const onMouseDownOrAux = (e: MouseEvent) => {
@@ -683,6 +692,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setActivePage(target.page);
       setSettingsSection(target.settingsSection);
       setSelectedZoneFilter(target.zoneFilter);
+      setViewingProfileUserId(target.profileUserId ?? null);
     };
 
     window.addEventListener('mousedown', onMouseDownOrAux, true);
@@ -2144,6 +2154,25 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     );
   };
 
+  const openUserProfile = (userId: string) => {
+    if (currentUser && userId === currentUser.id) {
+      setViewingProfileUserId(null);
+    } else {
+      setViewingProfileUserId(userId);
+    }
+    setActivePage('profile');
+  };
+
+  const openDmWithUser = (userId: string) => {
+    const existingDm = chatThreads.find(
+      (t) => !t.isGroup && t.participants.some((p) => p.id === userId)
+    );
+    if (existingDm) {
+      setSelectedThreadId(existingDm.id);
+    }
+    setActivePage('chat');
+  };
+
   const renderPostCard = (post: FeedPost, options?: { compact?: boolean }) => {
     const isCompact = Boolean(options?.compact);
     const isCommentsOpen = openCommentsMap[post.id] || post.comments.length > 0;
@@ -2176,7 +2205,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         }
       >
         <div className="post-header">
-          <div className="post-author-group">
+          <div
+            className="post-author-group"
+            onClick={() => openUserProfile(post.author_id)}
+            style={{ cursor: 'pointer' }}
+            title={`View ${post.author_display_name.replace(' (You)', '')}'s profile`}
+          >
             <div
               className="avatar-circle"
               style={{
@@ -3876,7 +3910,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             <button
               id="nav-profile-btn"
               type="button"
-              onClick={() => setActivePage('profile')}
+              onClick={() => {
+                setViewingProfileUserId(null);
+                setActivePage('profile');
+              }}
               className={`nav-btn ${activePage === 'profile' ? 'active' : ''}`}
             >
               <span className="nav-icon-wrap">
@@ -5234,6 +5271,196 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
           {/* PAGE 5: PROFILE */}
           {activePage === 'profile' && (() => {
+            const viewedMutual = viewingProfileUserId
+              ? mutuals.find((m) => m.id === viewingProfileUserId) || null
+              : null;
+
+            if (viewedMutual) {
+              const theirPosts = (state.posts || []).filter((p) => p.author_id === viewedMutual.id);
+              const theirZones = zones.filter((z) => viewedMutual.zoneIds.includes(z.id));
+              const isMuted = (state.mutedUserIds || []).includes(viewedMutual.id);
+
+              return (
+                <>
+                  <section className="matrix-card" style={{ padding: '1.5rem' }}>
+                    <div style={{ marginBottom: '1rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (navIndexRef.current > 0) {
+                            window.history.back();
+                          } else {
+                            setViewingProfileUserId(null);
+                          }
+                        }}
+                        className="btn btn-secondary btn-sm"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                      >
+                        <ChevronLeft size={14} />
+                        <span>Back</span>
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: '1rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
+                        <div
+                          className="avatar-circle lg"
+                          style={{ backgroundColor: viewedMutual.avatar_color, overflow: 'hidden' }}
+                        >
+                          {getInitials(viewedMutual.display_name)}
+                        </div>
+                        <div>
+                          <h1 className="stream-h1">{viewedMutual.display_name}</h1>
+                          <div
+                            style={{
+                              fontFamily: 'var(--font-mono), monospace',
+                              fontSize: '0.88rem',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            @{viewedMutual.username}
+                          </div>
+                          {viewedMutual.bio && (
+                            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '0.45rem' }}>
+                              {viewedMutual.bio}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => openDmWithUser(viewedMutual.id)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          <MessageCircle size={14} />
+                          <span>Message</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleMuteUser(viewedMutual.id)}
+                          className="btn btn-secondary btn-sm"
+                          style={isMuted ? { color: 'var(--zone-amber-text)' } : undefined}
+                        >
+                          {isMuted ? 'Unmute' : 'Mute'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await handleRemoveMutual(viewedMutual.id);
+                            setViewingProfileUserId(null);
+                          }}
+                          className="btn btn-ghost btn-sm"
+                          style={{ color: 'var(--zone-rose-text)' }}
+                        >
+                          <UserMinus size={14} />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '1.5rem',
+                        marginTop: '1.15rem',
+                        paddingTop: '1rem',
+                        borderTop: '1px solid var(--border-subtle)',
+                        fontSize: '0.85rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div>
+                        <strong>{theirPosts.length}</strong>{' '}
+                        <span style={{ color: 'var(--text-secondary)' }}>Posts</span>
+                      </div>
+                      <div>
+                        <strong>{theirZones.length}</strong>{' '}
+                        <span style={{ color: 'var(--text-secondary)' }}>Zones</span>
+                      </div>
+                      <span
+                        style={{
+                          marginLeft: 'auto',
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        Mutual Connection
+                      </span>
+                    </div>
+
+                    {theirZones.length > 0 && (
+                      <div
+                        style={{
+                          marginTop: '0.9rem',
+                          paddingTop: '0.9rem',
+                          borderTop: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.45rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                          In your zones:
+                        </span>
+                        {theirZones.map((z) => (
+                          <button
+                            key={z.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedZoneFilter(z.id);
+                              setViewingProfileUserId(null);
+                              setActivePage('home');
+                            }}
+                            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                          >
+                            {renderZoneBadge(z)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  <div
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                      color: 'var(--text-muted)',
+                      padding: '0.25rem 0.25rem 0',
+                    }}
+                  >
+                    {viewedMutual.display_name}&apos;s Posts ({theirPosts.length})
+                  </div>
+
+                  {theirPosts.length === 0 ? (
+                    <section className="matrix-card">
+                      <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                        {isMuted
+                          ? `You have muted @${viewedMutual.username}. Unmute them to see their posts.`
+                          : `${viewedMutual.display_name} hasn't posted anything visible to you yet.`}
+                      </p>
+                    </section>
+                  ) : (
+                    theirPosts.map((p) => renderPostCard(p))
+                  )}
+                </>
+              );
+            }
+
             const handleOpenProfileEditor = () => {
               setEditDisplayName(currentUser.display_name.replace(' (You)', ''));
               setEditBio(currentUser.bio || '');
@@ -5586,15 +5813,31 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           const isMuted = (state.mutedUserIds || []).includes(m.id);
                           return (
                             <div key={m.id} className="mutual-row">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => openUserProfile(m.id)}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.7rem',
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  flex: 1,
+                                  minWidth: 0,
+                                }}
+                                title={`View ${m.display_name}'s profile`}
+                              >
                                 <div className="avatar-circle sm" style={{ backgroundColor: m.avatar_color }}>
                                   {getInitials(m.display_name)}
                                 </div>
-                                <div>
-                                  <div style={{ fontSize: '0.86rem', fontWeight: 650 }}>{m.display_name}</div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: '0.86rem', fontWeight: 650, color: 'var(--text-primary)' }}>{m.display_name}</div>
                                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>@{m.username}</div>
                                 </div>
-                              </div>
+                              </button>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                                 <button
                                   type="button"
@@ -7265,7 +7508,10 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         </button>
         <button
           type="button"
-          onClick={() => setActivePage('profile')}
+          onClick={() => {
+            setViewingProfileUserId(null);
+            setActivePage('profile');
+          }}
           className={`btn ${activePage === 'profile' ? 'btn-primary' : 'btn-ghost'} btn-sm`}
         >
           <User size={16} />
