@@ -538,14 +538,16 @@ export function getFullStateForUser(userId: string) {
              )
              AND EXISTS (
                SELECT 1 FROM zone_event_zones ez
-               JOIN zone_members zm ON zm.zone_id = ez.zone_id
-               WHERE ez.event_id = e.id AND zm.member_user_id = ?
+               JOIN zones z ON z.id = ez.zone_id
+               LEFT JOIN zone_members zm ON zm.zone_id = ez.zone_id
+               WHERE ez.event_id = e.id
+                 AND (zm.member_user_id = ? OR (z.is_shared = 1 AND z.owner_id = ?))
              )
            )
          )
        ORDER BY e.created_at ASC`
     )
-    .all(userId, userId, userId, userId, userId, userId) as Array<{
+    .all(userId, userId, userId, userId, userId, userId, userId) as Array<{
     id: string;
     creator_id: string;
     title: string;
@@ -561,23 +563,29 @@ export function getFullStateForUser(userId: string) {
   const events = rawEvents.map((ev) => {
     const isOwnEvent = ev.creator_id === userId;
 
-    let creatorTargetZones: Array<{ id: string; name: string; color: string }> = [];
-    if (isOwnEvent) {
-      creatorTargetZones = db
-        .prepare(
-          `SELECT z.id, z.name, z.color
-           FROM zone_event_zones ez
-           JOIN zones z ON z.id = ez.zone_id
-           WHERE ez.event_id = ?`
-        )
-        .all(ev.id) as Array<{ id: string; name: string; color: string }>;
-    }
+    const eventTargetZones = db
+      .prepare(
+        `SELECT z.id, z.name, z.color
+         FROM zone_event_zones ez
+         JOIN zones z ON z.id = ez.zone_id
+         WHERE ez.event_id = ?`
+      )
+      .all(ev.id) as Array<{ id: string; name: string; color: string }>;
+
+    const targetZoneIdSet = new Set(eventTargetZones.map((z) => z.id));
 
     const viewerZonesForEvent = isOwnEvent
-      ? creatorTargetZones.map((z) => z.id)
-      : zoneMemberRows
-          .filter((zm) => zm.member_user_id === ev.creator_id)
-          .map((zm) => zm.zone_id);
+      ? eventTargetZones.map((z) => z.id)
+      : Array.from(
+          new Set([
+            ...zoneMemberRows
+              .filter((zm) => zm.member_user_id === ev.creator_id)
+              .map((zm) => zm.zone_id),
+            ...zones
+              .filter((z) => z.is_shared === 1 && targetZoneIdSet.has(z.id))
+              .map((z) => z.id),
+          ])
+        );
 
     const viewerZoneBadges = zones
       .filter((z) => viewerZonesForEvent.includes(z.id))
@@ -706,14 +714,16 @@ export function getFullStateForUser(userId: string) {
              AND EXISTS (
                SELECT 1
                FROM zone_event_zones ez
-               JOIN zone_members zm ON zm.zone_id = ez.zone_id
-               WHERE ez.event_id = e.id AND zm.member_user_id = ?
+               JOIN zones z ON z.id = ez.zone_id
+               LEFT JOIN zone_members zm ON zm.zone_id = ez.zone_id
+               WHERE ez.event_id = e.id
+                 AND (zm.member_user_id = ? OR (z.is_shared = 1 AND z.owner_id = ?))
              )
            )
          )
        ORDER BY e.created_at DESC`
     )
-    .all(userId, userId, userId, userId, userId) as Array<{
+    .all(userId, userId, userId, userId, userId, userId) as Array<{
     id: string;
     creator_id: string;
     title: string;

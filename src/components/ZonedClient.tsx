@@ -806,9 +806,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     setPostDurationOption(userPrefs.defaultPostDuration);
   }, [userPrefs.defaultPostDuration]);
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
-  const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() =>
-    (initialState.zones || []).map((z) => z.id)
-  );
+  const [selectedPostZones, setSelectedPostZones] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -942,7 +940,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const syncNewUserState = (newState: ZonedState) => {
     setState(newState);
     setSelectedZoneFilter('all');
-    setSelectedPostZones((newState.zones || []).map((z) => z.id));
+    setSelectedPostZones([]);
     if (newState.chatThreads && newState.chatThreads.length > 0) {
       setSelectedThreadId(newState.chatThreads[0].id);
     }
@@ -1019,11 +1017,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postText.trim() && !postImage && !postVideo) return;
+    const validSelected = selectedPostZones.filter((id) => zones.some((z) => z.id === id));
+    if (zones.length > 0 && validSelected.length === 0) {
+      setErrorBanner('Select at least one Zone before posting.');
+      return;
+    }
     const isAllSelected =
       zones.length === 0 ||
-      selectedPostZones.length === 0 ||
-      zones.every((z) => selectedPostZones.includes(z.id));
-    const effectiveZoneIds = selectedPostZones.length > 0 ? selectedPostZones : zones.map((z) => z.id);
+      zones.every((z) => validSelected.includes(z.id));
+    const effectiveZoneIds = validSelected;
 
     const durationHours =
       postDurationOption === 'forever'
@@ -1055,7 +1057,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
         setPostText('');
         setPostImage(null);
         setPostVideo(null);
-        setSelectedPostZones((data.zones || zones).map((z: ZoneItem) => z.id));
+        setSelectedPostZones([]);
         setIsComposerOpen(false);
       } else {
         setErrorBanner(data.error || 'Could not publish post');
@@ -1638,14 +1640,16 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!eventTitle.trim() || !eventDate.trim()) return;
+    const validEventZones = selectedEventZones.filter((id) => zones.some((z) => z.id === id));
     const targetZones =
       selectedZoneFilter !== 'all'
         ? [selectedZoneFilter]
-        : selectedEventZones.length > 0
-        ? selectedEventZones
-        : state.zones?.[0]
-        ? [state.zones[0].id]
-        : [];
+        : validEventZones;
+
+    if (targetZones.length === 0) {
+      setErrorBanner('Select at least one Zone for this event.');
+      return;
+    }
 
     const res = await fetch('/api/events', {
       method: 'POST',
@@ -1815,9 +1819,15 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
 
     captureFlipPositions();
+    if (editingEventId === eventId) {
+      setEditingEventId(null);
+    }
     setState((prev) => ({
       ...prev,
       events: (prev.events || []).filter((ev) => ev.id !== eventId),
+      bookmarks: (prev.bookmarks || []).filter(
+        (b) => !(b.item_type === 'event' && b.item_id === eventId)
+      ),
     }));
 
     const undoKey = Date.now();

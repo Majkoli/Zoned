@@ -51,6 +51,10 @@ export async function POST(request: NextRequest) {
 
     if (action === 'toggle_rsvp') {
       const eventId = String(body.eventId || '');
+      const eventExists = db.prepare('SELECT id FROM zone_events WHERE id = ?').get(eventId);
+      if (!eventExists) {
+        return NextResponse.json({ error: 'Event not found.' }, { status: 404 });
+      }
       const existing = db
         .prepare('SELECT 1 FROM zone_event_rsvps WHERE event_id = ? AND user_id = ?')
         .get(eventId, user.id);
@@ -110,6 +114,10 @@ export async function POST(request: NextRequest) {
 
     if (action === 'reject_event') {
       const eventId = String(body.eventId || '');
+      const eventExists = db.prepare('SELECT id FROM zone_events WHERE id = ?').get(eventId);
+      if (!eventExists) {
+        return NextResponse.json({ error: 'Event not found.' }, { status: 404 });
+      }
       db.prepare(
         'INSERT OR IGNORE INTO zone_event_rejections (event_id, user_id, created_at) VALUES (?, ?, ?)'
       ).run(eventId, user.id, now);
@@ -134,6 +142,18 @@ export async function POST(request: NextRequest) {
 
     if (action === 'delete_event') {
       const eventId = String(body.eventId || '');
+      const existing = db
+        .prepare('SELECT id FROM zone_events WHERE id = ? AND creator_id = ?')
+        .get(eventId, user.id);
+      if (!existing) {
+        return NextResponse.json({ error: 'Event not found or unauthorized.' }, { status: 403 });
+      }
+      db.prepare("DELETE FROM user_bookmarks WHERE item_type = 'event' AND item_id = ?").run(
+        eventId
+      );
+      db.prepare('DELETE FROM zone_event_rsvps WHERE event_id = ?').run(eventId);
+      db.prepare('DELETE FROM zone_event_rejections WHERE event_id = ?').run(eventId);
+      db.prepare('DELETE FROM zone_event_zones WHERE event_id = ?').run(eventId);
       db.prepare('DELETE FROM zone_events WHERE id = ? AND creator_id = ?').run(eventId, user.id);
       return NextResponse.json(getFullStateForUser(user.id));
     }
