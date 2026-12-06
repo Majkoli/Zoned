@@ -1011,9 +1011,38 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const syncNewUserState = (newState: ZonedState) => {
     setState(newState);
     setSelectedZoneFilter('all');
-    setSelectedPostZones([]);
+    setViewingProfileUserId(null);
+    setIsEditingProfile(false);
+    setShowProfileMutuals(false);
+    setSettingsSection(null);
+    setShowGroupManage(false);
+    setLightboxUrl(null);
+    setEditingPostId(null);
+    setEditingEventId(null);
+    setErrorBanner(null);
+
+    let nextText = '';
+    let nextZones: string[] = [];
+    const uid = newState.currentUser?.id;
+    if (uid) {
+      try {
+        const raw = window.localStorage.getItem(`zoned_composer_draft_${uid}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          nextText = parsed.text || '';
+          if (Array.isArray(parsed.zoneIds)) nextZones = parsed.zoneIds;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    setPostText(nextText);
+    setSelectedPostZones(nextZones);
+
     if (newState.chatThreads && newState.chatThreads.length > 0) {
       setSelectedThreadId(newState.chatThreads[0].id);
+    } else {
+      setSelectedThreadId('');
     }
   };
 
