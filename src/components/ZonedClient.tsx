@@ -4695,7 +4695,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                         {matchingCandidates.map((candidate) => (
                           <div key={candidate.id} className="mutual-row">
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <div
+                              onClick={() => openUserProfile(candidate.id)}
+                              style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer' }}
+                              title={`View ${candidate.display_name}'s profile`}
+                            >
                               <div className="avatar-circle sm" style={{ backgroundColor: candidate.avatar_color }}>
                                 {getInitials(candidate.display_name)}
                               </div>
@@ -5053,6 +5057,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                           type="button"
                           onClick={() => {
                             setSelectedThreadId(t.id);
+                            setShowGroupManage(false);
                             markThreadAsRead(t.id, lastMsg ? lastMsg.created_at : Date.now());
                           }}
                           className={`chat-thread-btn ${isSelected ? 'active' : ''}`}
@@ -5746,6 +5751,125 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                     theirPosts.map((p) => renderPostCard(p))
                   )}
                 </>
+              );
+            }
+
+            const viewedOther = viewingProfileUserId
+              ? otherUsers.find((u) => u.id === viewingProfileUserId) || null
+              : null;
+            const viewedIncoming =
+              !viewedOther && viewingProfileUserId
+                ? incomingRequests.find((u) => u.id === viewingProfileUserId) || null
+                : null;
+
+            if (viewedOther || viewedIncoming) {
+              const target = (viewedOther || viewedIncoming)!;
+              const connStatus = viewedOther ? viewedOther.connectionStatus : 'incoming';
+              const mutualFriendsCount = viewedOther ? viewedOther.mutualFriendsCount : 0;
+              return (
+                <section className="matrix-card" style={{ padding: '1.5rem' }}>
+                  <div style={{ marginBottom: '1rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (navIndexRef.current > 0) {
+                          window.history.back();
+                        } else {
+                          setViewingProfileUserId(null);
+                        }
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                    >
+                      <ChevronLeft size={14} />
+                      <span>Back</span>
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: '1rem',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap' }}>
+                      <div
+                        className="avatar-circle lg"
+                        style={{ backgroundColor: target.avatar_color, overflow: 'hidden' }}
+                      >
+                        {getInitials(target.display_name)}
+                      </div>
+                      <div>
+                        <h1 className="stream-h1">{target.display_name}</h1>
+                        <div
+                          style={{
+                            fontFamily: 'var(--font-mono), monospace',
+                            fontSize: '0.88rem',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          @{target.username}
+                        </div>
+                        {target.bio && (
+                          <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '0.45rem' }}>
+                            {target.bio}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      {connStatus === 'outgoing' ? (
+                        <span
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            padding: '0.35rem 0.75rem',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          Requested
+                        </span>
+                      ) : connStatus === 'incoming' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleFollowUser(target.id)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          Accept Request
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleFollowUser(target.id)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          <UserPlus size={14} />
+                          <span>Add Mutual</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: '1.15rem',
+                      paddingTop: '1rem',
+                      borderTop: '1px solid var(--border-subtle)',
+                      fontSize: '0.84rem',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {mutualFriendsCount > 0
+                      ? `${mutualFriendsCount} mutual ${mutualFriendsCount === 1 ? 'friend' : 'friends'} in common`
+                      : 'Not connected as mutuals yet — add each other to see posts & zones.'}
+                  </div>
+                </section>
               );
             }
 
