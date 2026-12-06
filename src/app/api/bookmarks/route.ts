@@ -17,9 +17,9 @@ export async function POST(request: NextRequest) {
     if (action === 'toggle_bookmark') {
       const itemType = String(body.itemType || '').trim();
       const itemId = String(body.itemId || '').trim();
-      if (!itemType || !itemId) {
+      if ((itemType !== 'post' && itemType !== 'event') || !itemId) {
         return NextResponse.json(
-          { error: 'itemType and itemId are required.' },
+          { error: 'Valid itemType and itemId are required.' },
           { status: 400 }
         );
       }

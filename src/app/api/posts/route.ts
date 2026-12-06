@@ -33,7 +33,6 @@ export async function POST(request: NextRequest) {
       }
 
       // Verify all selected zones belong to the current user or are shared Mutual Zones they belong to
-      const isAllZones = Boolean(body.allZones) || zoneIds.length === 0;
       const validZones = db
         .prepare(
           `SELECT id, owner_id FROM zones
@@ -44,12 +43,13 @@ export async function POST(request: NextRequest) {
         )
         .all(user.id, user.id) as Array<{ id: string; owner_id: string }>;
       const validSet = new Set(validZones.map((z) => z.id));
+      const isAllZones = validZones.length === 0 || Boolean(body.allZones);
       const verifiedZoneIds = isAllZones
         ? validZones.filter((z) => z.owner_id === user.id).map((z) => z.id)
         : zoneIds.filter((id) => validSet.has(id));
 
       if (!isAllZones && verifiedZoneIds.length === 0) {
-        return NextResponse.json({ error: 'Invalid Zone selection.' }, { status: 400 });
+        return NextResponse.json({ error: 'Select at least one Zone.' }, { status: 400 });
       }
 
       const postId = `post_${user.id}_${now.toString(36)}`;
@@ -74,7 +74,22 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'delete_post') {
-      const { postId } = body;
+      const postId = String(body.postId || '');
+      const existing = db
+        .prepare('SELECT id FROM posts WHERE id = ? AND author_id = ?')
+        .get(postId, user.id);
+      if (!existing) {
+        return NextResponse.json({ error: 'Post not found or not owned by you' }, { status: 404 });
+      }
+      db.prepare("DELETE FROM user_bookmarks WHERE item_type = 'post' AND item_id = ?").run(
+        postId
+      );
+      db.prepare('DELETE FROM post_reactions WHERE post_id = ?').run(postId);
+      db.prepare(
+        'DELETE FROM comment_reactions WHERE comment_id IN (SELECT id FROM post_comments WHERE post_id = ?)'
+      ).run(postId);
+      db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(postId);
+      db.prepare('DELETE FROM post_zones WHERE post_id = ?').run(postId);
       db.prepare('DELETE FROM posts WHERE id = ? AND author_id = ?').run(postId, user.id);
       return NextResponse.json(getFullStateForUser(user.id));
     }
@@ -131,7 +146,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'toggle_reaction') {
-      const { postId, emoji } = body;
+      const postId = String(body.postId || '');
+      const emoji = String(body.emoji || '❤️');
+      const postExists = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId);
+      if (!postExists) {
+        return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
+      }
       const existing = db
         .prepare('SELECT emoji FROM post_reactions WHERE post_id = ? AND user_id = ?')
         .get(postId, user.id) as { emoji: string } | undefined;
@@ -145,14 +165,14 @@ export async function POST(request: NextRequest) {
         db.prepare(
           `INSERT OR REPLACE INTO post_reactions (post_id, user_id, emoji, created_at)
            VALUES (?, ?, ?, ?)`
-        ).run(postId, user.id, String(emoji || '❤️'), now);
+        ).run(postId, user.id, emoji, now);
       }
 
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
     if (action === 'add_comment') {
-      const { postId } = body;
+      const postId = String(body.postId || '');
       const content = String(body.content || '').trim();
       const parentCommentId = body.parentCommentId ? String(body.parentCommentId) : null;
       const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
@@ -161,6 +181,11 @@ export async function POST(request: NextRequest) {
 
       if (!content && !imageUrl && !videoUrl && !gifUrl) {
         return NextResponse.json({ error: 'Comment cannot be empty' }, { status: 400 });
+      }
+
+      const postExists = db.prepare('SELECT id FROM posts WHERE id = ?').get(postId);
+      if (!postExists) {
+        return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
       }
 
       const commentId = `c_${user.id}_${now.toString(36)}`;
@@ -173,7 +198,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'toggle_comment_reaction') {
-      const { commentId, emoji } = body;
+      const commentId = String(body.commentId || '');
+      const emoji = String(body.emoji || '❤️');
+      const commentExists = db.prepare('SELECT id FROM post_comments WHERE id = ?').get(commentId);
+      if (!commentExists) {
+        return NextResponse.json({ error: 'Comment not found.' }, { status: 404 });
+      }
       const existing = db
         .prepare('SELECT emoji FROM comment_reactions WHERE comment_id = ? AND user_id = ?')
         .get(commentId, user.id) as { emoji: string } | undefined;
@@ -187,7 +217,7 @@ export async function POST(request: NextRequest) {
         db.prepare(
           `INSERT OR REPLACE INTO comment_reactions (comment_id, user_id, emoji, created_at)
            VALUES (?, ?, ?, ?)`
-        ).run(commentId, user.id, String(emoji || '❤️'), now);
+        ).run(commentId, user.id, emoji, now);
       }
 
       return NextResponse.json(getFullStateForUser(user.id));
