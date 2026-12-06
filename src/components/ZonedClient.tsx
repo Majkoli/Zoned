@@ -5546,75 +5546,162 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
 
               <section className="matrix-card">
                 <h2 style={{ fontSize: '0.96rem', fontWeight: 700 }}>Recent Activity</h2>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedZoneFilter('all');
-                      setActivePage('home');
-                    }}
-                    className="mutual-row"
-                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div className="avatar-circle sm" style={{ backgroundColor: '#E07A5F' }}>
-                        ML
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.9rem' }}>
-                          <strong>@maya</strong> reacted to your post
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>15m ago · View in Home</div>
-                      </div>
-                    </div>
-                  </button>
+                {(() => {
+                  const mutedZoneSet = new Set(state.mutedZoneIds || []);
+                  const activityItems: Array<{
+                    id: string;
+                    avatarColor: string;
+                    initials: string;
+                    text: React.ReactNode;
+                    subtext: string;
+                    createdAt: number;
+                    isUnread: boolean;
+                    onClick: () => void;
+                  }> = [];
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const friendsZ = zones.find((z) => z.name.toLowerCase() === 'friends');
-                      setSelectedZoneFilter(friendsZ ? friendsZ.id : 'all');
-                      setActivePage('home');
-                    }}
-                    className="mutual-row"
-                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div className="avatar-circle sm" style={{ backgroundColor: '#D48C46' }}>
-                        LO
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.9rem' }}>
-                          <strong>@liam</strong> commented on a post in <strong>Friends</strong>
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>22m ago · View in Friends</div>
-                      </div>
-                    </div>
-                  </button>
+                  if (notifSettings.commentsAndReplies) {
+                    for (const p of allPosts) {
+                      for (const c of p.comments || []) {
+                        if (c.author_id === currentUser.id) continue;
+                        if (p.author_id !== currentUser.id && !p.comments.some((mc) => mc.author_id === currentUser.id)) continue;
+                        activityItems.push({
+                          id: `cmt_${c.id}`,
+                          avatarColor: c.author_avatar_color,
+                          initials: getInitials(c.author_display_name),
+                          text: (
+                            <>
+                              <strong>@{c.author_username}</strong> commented: &ldquo;{c.content ? c.content.slice(0, 60) : 'Media'}&rdquo;
+                            </>
+                          ),
+                          subtext: `${formatTimeAgo(c.created_at)} · View post`,
+                          createdAt: c.created_at,
+                          isUnread: c.created_at > currentUser.last_seen_post_at,
+                          onClick: () => {
+                            setSelectedZoneFilter(p.viewerZoneIds[0] || 'all');
+                            setActivePage('home');
+                          },
+                        });
+                      }
+                    }
+                  }
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const famZ = zones.find((z) => z.name.toLowerCase() === 'family');
-                      setSelectedZoneFilter(famZ ? famZ.id : 'all');
-                      setActivePage('home');
-                    }}
-                    className="mutual-row"
-                    style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div className="avatar-circle sm" style={{ backgroundColor: '#3D8B6E' }}>
-                        MR
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '0.9rem' }}>
-                          <strong>@marco_bro</strong> tagged you in <strong>Family</strong>
-                        </div>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>1h ago · View in Family</div>
-                      </div>
+                  if (notifSettings.reactions) {
+                    for (const p of myOwnPosts) {
+                      for (const r of p.reactions || []) {
+                        if (r.user_id === currentUser.id) continue;
+                        const reactor = mutuals.find((m) => m.id === r.user_id);
+                        activityItems.push({
+                          id: `react_${p.id}_${r.user_id}_${r.emoji}`,
+                          avatarColor: reactor?.avatar_color || '#D95D39',
+                          initials: getInitials(r.display_name || r.username),
+                          text: (
+                            <>
+                              <strong>@{r.username}</strong> reacted {r.emoji} to your post
+                            </>
+                          ),
+                          subtext: `${formatTimeAgo(p.created_at)} · View in Home`,
+                          createdAt: p.created_at,
+                          isUnread: p.created_at > currentUser.last_seen_post_at,
+                          onClick: () => {
+                            setSelectedZoneFilter('all');
+                            setActivePage('home');
+                          },
+                        });
+                      }
+                    }
+                  }
+
+                  if (notifSettings.zoneEvents) {
+                    for (const ev of allEvents) {
+                      if (ev.isOwnEvent) continue;
+                      const zoneBadge = ev.viewerZoneBadges[0];
+                      if (zoneBadge && mutedZoneSet.has(zoneBadge.id)) continue;
+                      activityItems.push({
+                        id: `ev_${ev.id}`,
+                        avatarColor: ev.creator_avatar_color,
+                        initials: getInitials(ev.creator_display_name),
+                        text: (
+                          <>
+                            <strong>@{ev.creator_username}</strong> planned <strong>{ev.title}</strong> ({ev.event_date})
+                          </>
+                        ),
+                        subtext: `${formatTimeAgo(ev.created_at)}${zoneBadge ? ` · ${zoneBadge.name}` : ''}`,
+                        createdAt: ev.created_at,
+                        isUnread: ev.created_at > currentUser.last_seen_post_at,
+                        onClick: () => {
+                          setSelectedZoneFilter(zoneBadge ? zoneBadge.id : 'all');
+                          setExpandedEventIds((prev) => ({ ...prev, [ev.id]: true }));
+                          setActivePage('home');
+                        },
+                      });
+                    }
+                  }
+
+                  for (const p of allPosts) {
+                    if (p.isOwnPost) continue;
+                    const unmutedZone = p.viewerZoneBadges.find((b) => !mutedZoneSet.has(b.id));
+                    if (p.viewerZoneBadges.length > 0 && !unmutedZone) continue;
+                    activityItems.push({
+                      id: `post_${p.id}`,
+                      avatarColor: p.author_avatar_color,
+                      initials: getInitials(p.author_display_name),
+                      text: (
+                        <>
+                          <strong>@{p.author_username}</strong> posted{unmutedZone ? ` in ${unmutedZone.name}` : ''}
+                        </>
+                      ),
+                      subtext: `${formatTimeAgo(p.created_at)} · View in Feed`,
+                      createdAt: p.created_at,
+                      isUnread: p.created_at > currentUser.last_seen_post_at,
+                      onClick: () => {
+                        setSelectedZoneFilter(unmutedZone ? unmutedZone.id : 'all');
+                        setActivePage('home');
+                      },
+                    });
+                  }
+
+                  activityItems.sort((a, b) => b.createdAt - a.createdAt);
+                  const shownItems = activityItems.slice(0, 15);
+
+                  if (shownItems.length === 0) {
+                    return (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                        No recent activity yet.
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      {shownItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={item.onClick}
+                          className="mutual-row"
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            borderColor: item.isUnread ? 'var(--accent-primary)' : undefined,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                            <div className="avatar-circle sm" style={{ backgroundColor: item.avatarColor }}>
+                              {item.initials}
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.9rem' }}>{item.text}</div>
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                {item.subtext}
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                  </button>
-                </div>
+                  );
+                })()}
               </section>
             </>
           )}
