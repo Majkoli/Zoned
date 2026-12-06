@@ -188,12 +188,44 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
       }
 
+      let validParentId: string | null = null;
+      if (parentCommentId) {
+        const parentRow = db
+          .prepare('SELECT id FROM post_comments WHERE id = ? AND post_id = ?')
+          .get(parentCommentId, postId);
+        if (parentRow) validParentId = parentCommentId;
+      }
+
       const commentId = `c_${user.id}_${now.toString(36)}`;
       db.prepare(
         `INSERT INTO post_comments (id, post_id, author_id, parent_comment_id, content, image_url, video_url, gif_url, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(commentId, postId, user.id, parentCommentId, content, imageUrl, videoUrl, gifUrl, now);
+      ).run(commentId, postId, user.id, validParentId, content, imageUrl, videoUrl, gifUrl, now);
 
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'delete_comment') {
+      const commentId = String(body.commentId || '');
+      const commentRow = db
+        .prepare(
+          `SELECT pc.id, pc.author_id, p.author_id as post_author_id
+           FROM post_comments pc
+           JOIN posts p ON p.id = pc.post_id
+           WHERE pc.id = ?`
+        )
+        .get(commentId) as { id: string; author_id: string; post_author_id: string } | undefined;
+      if (!commentRow) {
+        return NextResponse.json({ error: 'Comment not found.' }, { status: 404 });
+      }
+      if (commentRow.author_id !== user.id && commentRow.post_author_id !== user.id) {
+        return NextResponse.json({ error: 'Not authorized to delete this comment.' }, { status: 403 });
+      }
+      db.prepare('DELETE FROM comment_reactions WHERE comment_id = ?').run(commentId);
+      db.prepare('UPDATE post_comments SET parent_comment_id = NULL WHERE parent_comment_id = ?').run(
+        commentId
+      );
+      db.prepare('DELETE FROM post_comments WHERE id = ?').run(commentId);
       return NextResponse.json(getFullStateForUser(user.id));
     }
 

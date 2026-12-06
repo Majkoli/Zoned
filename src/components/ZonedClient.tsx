@@ -583,6 +583,9 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     key: K,
     value: (typeof userPrefs)[K]
   ) => {
+    if (key === 'defaultPostDuration') {
+      setPostDurationOption(String(value));
+    }
     setUserPrefs((prev) => {
       const next = { ...prev, [key]: value };
       try {
@@ -834,7 +837,16 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   });
   const [postImage, setPostImage] = useState<string | null>(null);
   const [postVideo, setPostVideo] = useState<string | null>(null);
-  const [postDurationOption, setPostDurationOption] = useState<string>('forever');
+  const [postDurationOption, setPostDurationOption] = useState<string>(() => {
+    try {
+      if (typeof window === 'undefined') return 'forever';
+      const raw = window.localStorage.getItem('zoned_user_prefs');
+      if (raw) return JSON.parse(raw).defaultPostDuration || 'forever';
+    } catch {
+      // ignore
+    }
+    return 'forever';
+  });
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
   const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() => {
     try {
@@ -2300,6 +2312,28 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
     }
   };
 
+  const handleDeleteComment = async (commentId: string) => {
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_comment', commentId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_message', messageId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
   const renderPostCard = (post: FeedPost, options?: { compact?: boolean }) => {
     const isCompact = Boolean(options?.compact);
     const isCommentsOpen = openCommentsMap[post.id] || post.comments.length > 0;
@@ -2873,26 +2907,39 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyingToCommentByPost((prev) => ({
-                          ...prev,
-                          [post.id]: {
-                            id: c.id,
-                            username: c.author_username,
-                            displayName: c.author_display_name,
-                          },
-                        }));
-                        const inputEl = document.getElementById(`comment-input-${post.id}`);
-                        if (inputEl) inputEl.focus();
-                      }}
-                      className="btn btn-ghost btn-sm"
-                      style={{ padding: '0.1rem 0.4rem', fontSize: '0.71rem' }}
-                    >
-                      <CornerDownRight size={11} />
-                      <span>Reply</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingToCommentByPost((prev) => ({
+                            ...prev,
+                            [post.id]: {
+                              id: c.id,
+                              username: c.author_username,
+                              displayName: c.author_display_name,
+                            },
+                          }));
+                          const inputEl = document.getElementById(`comment-input-${post.id}`);
+                          if (inputEl) inputEl.focus();
+                        }}
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '0.1rem 0.4rem', fontSize: '0.71rem' }}
+                      >
+                        <CornerDownRight size={11} />
+                        <span>Reply</span>
+                      </button>
+                      {(c.author_id === currentUser.id || post.isOwnPost) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteComment(c.id)}
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '0.1rem 0.35rem', fontSize: '0.71rem', color: 'var(--zone-rose-text)' }}
+                          title="Delete comment"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -5336,8 +5383,18 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                                 })}
                               </div>
                             )}
-                            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', padding: '0 0.25rem' }}>
-                              {formatTimeAgo(m.created_at)}
+                            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', padding: '0 0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <span>{formatTimeAgo(m.created_at)}</span>
+                              {isMine && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMessage(m.id)}
+                                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex' }}
+                                  title="Delete message"
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              )}
                             </span>
                           </div>
                         );

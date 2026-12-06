@@ -81,6 +81,10 @@ export async function POST(request: NextRequest) {
       if (!mutedUserId || mutedUserId === user.id) {
         return NextResponse.json({ error: 'Invalid user to mute' }, { status: 400 });
       }
+      const targetExists = db.prepare('SELECT id FROM users WHERE id = ?').get(mutedUserId);
+      if (!targetExists) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
       const exists = db
         .prepare('SELECT 1 FROM user_mutes WHERE user_id = ? AND muted_user_id = ?')
         .get(user.id, mutedUserId);

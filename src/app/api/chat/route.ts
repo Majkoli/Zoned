@@ -177,6 +177,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'delete_message') {
+      const messageId = String(body.messageId || '');
+      const msg = db
+        .prepare('SELECT id FROM chat_messages WHERE id = ? AND sender_id = ?')
+        .get(messageId, user.id);
+      if (!msg) {
+        return NextResponse.json({ error: 'Message not found or unauthorized' }, { status: 404 });
+      }
+      db.prepare('DELETE FROM chat_message_reactions WHERE message_id = ?').run(messageId);
+      db.prepare('DELETE FROM chat_messages WHERE id = ? AND sender_id = ?').run(
+        messageId,
+        user.id
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     return NextResponse.json({ error: 'Unknown chat action' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Chat action failed';

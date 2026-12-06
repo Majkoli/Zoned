@@ -56,16 +56,34 @@ export async function POST(request: NextRequest) {
           memberUserId
         );
       } else {
-        if (zone.is_shared) {
-          const targetUser = db
-            .prepare('SELECT auto_join_shared_zones FROM users WHERE id = ?')
-            .get(memberUserId) as { auto_join_shared_zones: number } | undefined;
-          if (targetUser && targetUser.auto_join_shared_zones === 0) {
-            return NextResponse.json(
-              { error: 'This user has disabled automatic Mutual Zone invites.' },
-              { status: 400 }
-            );
-          }
+        const targetUser = db
+          .prepare('SELECT id, auto_join_shared_zones FROM users WHERE id = ?')
+          .get(memberUserId) as { id: string; auto_join_shared_zones: number } | undefined;
+        if (!targetUser) {
+          return NextResponse.json({ error: 'User not found' }, { status: 404 });
+        }
+        const isMutual =
+          memberUserId === user.id ||
+          Boolean(
+            db
+              .prepare(
+                `SELECT 1 FROM follows f1
+                 JOIN follows f2 ON f2.follower_id = f1.following_id AND f2.following_id = f1.follower_id
+                 WHERE f1.follower_id = ? AND f1.following_id = ?`
+              )
+              .get(user.id, memberUserId)
+          );
+        if (!isMutual) {
+          return NextResponse.json(
+            { error: 'Only mutual connections can be added to a Zone.' },
+            { status: 400 }
+          );
+        }
+        if (zone.is_shared && targetUser.auto_join_shared_zones === 0) {
+          return NextResponse.json(
+            { error: 'This user has disabled automatic Mutual Zone invites.' },
+            { status: 400 }
+          );
         }
         db.prepare(
           'INSERT INTO zone_members (zone_id, member_user_id, created_at) VALUES (?, ?, ?)'
@@ -96,6 +114,10 @@ export async function POST(request: NextRequest) {
       const zoneId = String(body.zoneId || '').trim();
       if (!zoneId) {
         return NextResponse.json({ error: 'zoneId is required' }, { status: 400 });
+      }
+      const zoneExists = db.prepare('SELECT id FROM zones WHERE id = ?').get(zoneId);
+      if (!zoneExists) {
+        return NextResponse.json({ error: 'Zone not found' }, { status: 404 });
       }
       const exists = db
         .prepare('SELECT 1 FROM zone_mutes WHERE user_id = ? AND zone_id = ?')
@@ -236,7 +258,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'delete_zone') {
-      const { zoneId } = body;
+      const zoneId = String(body.zoneId || '');
+      const ownedZone = db
+        .prepare('SELECT id FROM zones WHERE id = ? AND owner_id = ?')
+        .get(zoneId, user.id);
+      if (!ownedZone) {
+        return NextResponse.json({ error: 'Zone not found or unauthorized' }, { status: 404 });
+      }
       const zoneCount = (
         db
           .prepare('SELECT COUNT(*) as c FROM zones WHERE owner_id = ?')
@@ -254,6 +282,10 @@ export async function POST(request: NextRequest) {
         zoneId,
         user.id
       );
+      db.prepare('DELETE FROM zone_mutes WHERE zone_id = ?').run(zoneId);
+      db.prepare('DELETE FROM zone_members WHERE zone_id = ?').run(zoneId);
+      db.prepare('DELETE FROM post_zones WHERE zone_id = ?').run(zoneId);
+      db.prepare('DELETE FROM zone_event_zones WHERE zone_id = ?').run(zoneId);
       db.prepare('DELETE FROM zones WHERE id = ? AND owner_id = ?').run(zoneId, user.id);
       return NextResponse.json(getFullStateForUser(user.id));
     }
