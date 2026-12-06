@@ -43,6 +43,7 @@ import {
   Shield,
   Sliders,
   Database,
+  Pin,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -127,6 +128,7 @@ export interface FeedPost {
   video_url?: string | null;
   expires_at?: number | null;
   is_all_zones?: number | boolean;
+  is_pinned?: boolean;
   created_at: number;
   author_username: string;
   author_display_name: string;
@@ -160,6 +162,7 @@ export interface ChatThreadItem {
   handle: string;
   isGroup: boolean;
   avatarColor: string;
+  lastReadAt?: number;
   participants: Array<{
     id: string;
     username: string;
@@ -790,23 +793,79 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       }
       return next;
     });
+    void fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_thread_read', threadId }),
+    }).catch(() => {});
   };
   const [bookmarkFilter, setBookmarkFilter] = useState<'all' | 'posts' | 'events'>('all');
+
+  // Lightbox & Group Chat management & Events Upcoming/Past state
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [eventsTab, setEventsTab] = useState<'upcoming' | 'past'>('upcoming');
+  const [showGroupManage, setShowGroupManage] = useState(false);
+  const [groupRenameInput, setGroupRenameInput] = useState('');
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxUrl(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxUrl]);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Composer state
+  // Composer state (with localStorage draft auto-save)
   const [isComposerOpen, setIsComposerOpen] = useState(false);
-  const [postText, setPostText] = useState('');
+  const [postText, setPostText] = useState(() => {
+    try {
+      const uid = initialState.currentUser?.id;
+      if (!uid || typeof window === 'undefined') return '';
+      const raw = window.localStorage.getItem(`zoned_composer_draft_${uid}`);
+      if (raw) return JSON.parse(raw).text || '';
+    } catch {
+      // ignore
+    }
+    return '';
+  });
   const [postImage, setPostImage] = useState<string | null>(null);
   const [postVideo, setPostVideo] = useState<string | null>(null);
   const [postDurationOption, setPostDurationOption] = useState<string>('forever');
-  useEffect(() => {
-    setPostDurationOption(userPrefs.defaultPostDuration);
-  }, [userPrefs.defaultPostDuration]);
   const [customDurationHours, setCustomDurationHours] = useState<string>('48');
-  const [selectedPostZones, setSelectedPostZones] = useState<string[]>([]);
+  const [selectedPostZones, setSelectedPostZones] = useState<string[]>(() => {
+    try {
+      const uid = initialState.currentUser?.id;
+      if (!uid || typeof window === 'undefined') return [];
+      const raw = window.localStorage.getItem(`zoned_composer_draft_${uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.zoneIds)) return parsed.zoneIds;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  useEffect(() => {
+    const uid = state.currentUser?.id;
+    if (!uid) return;
+    try {
+      if (!postText && selectedPostZones.length === 0) {
+        window.localStorage.removeItem(`zoned_composer_draft_${uid}`);
+      } else {
+        window.localStorage.setItem(
+          `zoned_composer_draft_${uid}`,
+          JSON.stringify({ text: postText, zoneIds: selectedPostZones })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [postText, selectedPostZones, state.currentUser?.id]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -2082,7 +2141,7 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
   const allEvents = state.events || [];
   const chatThreads = state.chatThreads || [];
   const getThreadUnreadCount = (t: ChatThreadItem) => {
-    const readAt = chatReadAtByThread[t.id] || 0;
+    const readAt = Math.max(t.lastReadAt || 0, chatReadAtByThread[t.id] || 0);
     return t.messages.filter((m) => m.sender_id !== currentUser.id && m.created_at > readAt).length;
   };
   const totalUnreadChats = chatThreads.reduce((acc, t) => acc + getThreadUnreadCount(t), 0);
@@ -2111,6 +2170,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       }
       return parseEventTimestamp(a.event_date) - parseEventTimestamp(b.event_date);
     });
+
+  const upcomingEvents = filteredEvents.filter(
+    (ev) => parseEventTimestamp(ev.event_date) < Number.MAX_SAFE_INTEGER / 3
+  );
+  const pastEvents = filteredEvents.filter(
+    (ev) => parseEventTimestamp(ev.event_date) >= Number.MAX_SAFE_INTEGER / 3
+  );
+  const visibleSidebarEvents = eventsTab === 'past' ? pastEvents : upcomingEvents;
 
   const activeZoneObj =
     selectedZoneFilter !== 'all' ? zones.find((z) => z.id === selectedZoneFilter) || null : null;
@@ -2181,6 +2248,56 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
       setSelectedThreadId(existingDm.id);
     }
     setActivePage('chat');
+  };
+
+  const handleTogglePinPost = async (postId: string) => {
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_pin_post', postId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleRenameGroup = async (threadId: string) => {
+    const clean = groupRenameInput.trim();
+    if (!clean) return;
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'rename_group', threadId, name: clean }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+      setGroupRenameInput('');
+    }
+  };
+
+  const handleAddGroupMember = async (threadId: string, memberId: string) => {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add_group_member', threadId, memberId }),
+    });
+    if (res.ok) {
+      setState(await res.json());
+    }
+  };
+
+  const handleLeaveGroup = async (threadId: string) => {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'leave_group', threadId }),
+    });
+    if (res.ok) {
+      const next = (await res.json()) as ZonedState;
+      setState(next);
+      setShowGroupManage(false);
+      setSelectedThreadId(next.chatThreads?.[0]?.id || '');
+    }
   };
 
   const renderPostCard = (post: FeedPost, options?: { compact?: boolean }) => {
@@ -2264,6 +2381,22 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
           </div>
 
           <div className="post-badges">
+            {post.is_pinned && (
+              <span
+                className="zone-pill"
+                style={{
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent-primary)',
+                  border: '1px solid var(--accent-border)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.2rem',
+                }}
+              >
+                <Pin size={10} />
+                <span>Pinned</span>
+              </span>
+            )}
             {userPrefs.showZoneBadges && (post.is_all_zones ? (
               <span
                 className="zone-pill"
@@ -2278,6 +2411,21 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             ) : post.isOwnPost
               ? post.authorTargetZones.map(renderZoneBadge)
               : post.viewerZoneBadges.map(renderZoneBadge))}
+
+            {(post.isOwnPost ||
+              zones.some(
+                (z) => z.is_shared && z.isOwner && post.viewerZoneIds.includes(z.id)
+              )) && (
+              <button
+                type="button"
+                onClick={() => handleTogglePinPost(post.id)}
+                className="btn btn-ghost btn-sm"
+                style={post.is_pinned ? { color: 'var(--accent-primary)' } : undefined}
+                title={post.is_pinned ? 'Unpin post' : 'Pin post to top'}
+              >
+                <Pin size={14} />
+              </button>
+            )}
 
             {post.isOwnPost && (
               <>
@@ -2353,11 +2501,11 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               src={post.image_url}
               alt="Post attachment"
               className="post-image"
-              style={
-                isCompact
-                  ? { maxHeight: '240px', objectFit: 'cover' }
-                  : undefined
-              }
+              onClick={() => setLightboxUrl(post.image_url!)}
+              style={{
+                cursor: 'zoom-in',
+                ...(isCompact ? { maxHeight: '240px', objectFit: 'cover' } : {}),
+              }}
             />
           </div>
         )}
@@ -2556,30 +2704,46 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                    <div
-                      className="avatar-circle sm"
+                    <button
+                      type="button"
+                      onClick={() => openUserProfile(c.author_id)}
                       style={{
-                        width: '22px',
-                        height: '22px',
-                        fontSize: '0.62rem',
-                        backgroundColor: c.author_avatar_color,
-                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
+                      title={`View ${c.author_display_name}'s profile`}
                     >
-                      {getInitials(c.author_display_name)}
-                    </div>
-                    <span className="comment-author" style={{ fontSize: '0.78rem' }}>
-                      {c.author_display_name}{' '}
-                      <span
+                      <div
+                        className="avatar-circle sm"
                         style={{
-                          fontWeight: 400,
-                          color: 'var(--text-muted)',
-                          fontFamily: 'var(--font-mono), monospace',
+                          width: '22px',
+                          height: '22px',
+                          fontSize: '0.62rem',
+                          backgroundColor: c.author_avatar_color,
+                          flexShrink: 0,
                         }}
                       >
-                        @{c.author_username}
+                        {getInitials(c.author_display_name)}
+                      </div>
+                      <span className="comment-author" style={{ fontSize: '0.78rem' }}>
+                        {c.author_display_name}{' '}
+                        <span
+                          style={{
+                            fontWeight: 400,
+                            color: 'var(--text-muted)',
+                            fontFamily: 'var(--font-mono), monospace',
+                          }}
+                        >
+                          @{c.author_username}
+                        </span>
                       </span>
-                    </span>
+                    </button>
                     {parentComment && (
                       <span
                         style={{
@@ -2618,7 +2782,12 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   {c.image_url && (
                     <div style={{ maxWidth: '230px', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={c.image_url} alt="Comment photo" style={{ width: '100%', display: 'block' }} />
+                      <img
+                        src={c.image_url}
+                        alt="Comment photo"
+                        onClick={() => setLightboxUrl(c.image_url!)}
+                        style={{ width: '100%', display: 'block', cursor: 'zoom-in' }}
+                      />
                     </div>
                   )}
 
@@ -3528,7 +3697,26 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
             title="See everyone going to this event"
           >
             <span>
-              {ev.rsvps.length} going · @{ev.creator_username}
+              {ev.rsvps.length} going ·{' '}
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openUserProfile(ev.creator_id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openUserProfile(ev.creator_id);
+                  }
+                }}
+                style={{ textDecoration: 'underline', textUnderlineOffset: '2px', cursor: 'pointer' }}
+                title={`View @${ev.creator_username}'s profile`}
+              >
+                @{ev.creator_username}
+              </span>
             </span>
             <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
               {isExpanded ? '▴' : '▾'}
@@ -4954,20 +5142,103 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                 {/* Active Conversation Window */}
                 {activeThread ? (
                   <div className="chat-window">
-                    <div className="chat-window-header">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                        <div className="avatar-circle sm" style={{ backgroundColor: activeThread.avatarColor }}>
-                          {getInitials(activeThread.name)}
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{activeThread.name}</div>
-                          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                            {activeThread.isGroup
-                              ? activeThread.participants.map((p) => `@${p.username}`).join(', ')
-                              : activeThread.handle}
+                    <div className="chat-window-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.65rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.7rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                          <div className="avatar-circle sm" style={{ backgroundColor: activeThread.avatarColor }}>
+                            {getInitials(activeThread.name)}
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{activeThread.name}</div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                              {activeThread.isGroup
+                                ? activeThread.participants.map((p) => `@${p.username}`).join(', ')
+                                : activeThread.handle}
+                            </div>
                           </div>
                         </div>
+                        {activeThread.isGroup && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGroupRenameInput(activeThread.name);
+                              setShowGroupManage((v) => !v);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            {showGroupManage ? 'Done' : 'Manage'}
+                          </button>
+                        )}
                       </div>
+
+                      {activeThread.isGroup && showGroupManage && (
+                        <div
+                          className="anim-slide-in"
+                          style={{
+                            padding: '0.75rem',
+                            borderRadius: 'var(--radius-md)',
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.65rem',
+                          }}
+                        >
+                          <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                            <input
+                              className="input-field"
+                              value={groupRenameInput}
+                              onChange={(e) => setGroupRenameInput(e.target.value)}
+                              placeholder="Group name..."
+                              style={{ flex: 1, padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRenameGroup(activeThread.id)}
+                              className="btn btn-primary btn-sm"
+                            >
+                              Rename
+                            </button>
+                          </div>
+
+                          {(() => {
+                            const participantIds = new Set(activeThread.participants.map((p) => p.id));
+                            const addable = mutuals.filter((m) => !participantIds.has(m.id));
+                            if (addable.length === 0) return null;
+                            return (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem' }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                                  Add mutual:
+                                </span>
+                                {addable.map((m) => (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    onClick={() => handleAddGroupMember(activeThread.id, m.id)}
+                                    className="zone-select-chip"
+                                    style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }}
+                                  >
+                                    <Plus size={11} />
+                                    <span>{m.display_name}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+
+                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleLeaveGroup(activeThread.id)}
+                              className="btn btn-ghost btn-sm"
+                              style={{ color: '#e11d48', fontSize: '0.76rem' }}
+                            >
+                              <LogOut size={13} />
+                              <span>Leave Group</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="chat-messages-scroll">
@@ -4996,7 +5267,14 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                                 <div className="chat-media">
                                   {/* eslint-disable @next/next/no-img-element */}
                                   {m.gif_url && <img src={m.gif_url} alt="GIF" />}
-                                  {m.image_url && <img src={m.image_url} alt="Shared photo" />}
+                                  {m.image_url && (
+                                    <img
+                                      src={m.image_url}
+                                      alt="Shared photo"
+                                      onClick={() => setLightboxUrl(m.image_url!)}
+                                      style={{ cursor: 'zoom-in' }}
+                                    />
+                                  )}
                                   {/* eslint-enable @next/next/no-img-element */}
                                   {m.video_url && <video src={m.video_url} controls playsInline />}
                                 </div>
@@ -6997,14 +7275,40 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
                   ))}
                 </div>
               )
-            ) : filteredEvents.length === 0 ? (
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                No planned events for this Zone yet.
-              </p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                {filteredEvents.map(renderEventCard)}
-              </div>
+              <>
+                {filteredEvents.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.2rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => setEventsTab('upcoming')}
+                      className={`btn btn-sm ${eventsTab === 'upcoming' ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.16rem 0.5rem', fontSize: '0.7rem' }}
+                    >
+                      Upcoming ({upcomingEvents.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventsTab('past')}
+                      className={`btn btn-sm ${eventsTab === 'past' ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.16rem 0.5rem', fontSize: '0.7rem' }}
+                    >
+                      Past ({pastEvents.length})
+                    </button>
+                  </div>
+                )}
+                {visibleSidebarEvents.length === 0 ? (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {eventsTab === 'past'
+                      ? 'No past events for this Zone.'
+                      : 'No upcoming events for this Zone yet.'}
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {visibleSidebarEvents.map(renderEventCard)}
+                  </div>
+                )}
+              </>
             )}
               </>
             )}
@@ -7389,6 +7693,43 @@ export default function ZonedClient({ initialState }: { initialState: ZonedState
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setLightboxUrl(null)}
+          style={{ zIndex: 9999, background: 'rgba(9, 9, 11, 0.88)', padding: '1.5rem' }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="btn btn-secondary btn-sm"
+            style={{
+              position: 'fixed',
+              top: '1.25rem',
+              right: '1.25rem',
+              borderRadius: '999px',
+              padding: '0.45rem',
+            }}
+            title="Close photo (Esc)"
+          >
+            <X size={18} />
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxUrl}
+            alt="Full screen preview"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '92vw',
+              maxHeight: '88vh',
+              borderRadius: '14px',
+              objectFit: 'contain',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.55)',
+            }}
+          />
         </div>
       )}
 

@@ -106,6 +106,77 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'mark_thread_read') {
+      const threadId = String(body.threadId || '');
+      if (!threadId) {
+        return NextResponse.json({ error: 'threadId is required' }, { status: 400 });
+      }
+      db.prepare(
+        'UPDATE chat_participants SET last_read_at = MAX(last_read_at, ?) WHERE thread_id = ? AND user_id = ?'
+      ).run(now, threadId, user.id);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'rename_group') {
+      const threadId = String(body.threadId || '');
+      const name = String(body.name || '').trim();
+      if (!threadId || !name) {
+        return NextResponse.json({ error: 'Group name is required' }, { status: 400 });
+      }
+      const isMember = db
+        .prepare(
+          `SELECT 1 FROM chat_participants cp
+           JOIN chat_threads ct ON ct.id = cp.thread_id
+           WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.is_group = 1`
+        )
+        .get(threadId, user.id);
+      if (!isMember) {
+        return NextResponse.json({ error: 'Not a member of this group chat' }, { status: 403 });
+      }
+      db.prepare('UPDATE chat_threads SET name = ? WHERE id = ? AND is_group = 1').run(name, threadId);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'add_group_member') {
+      const threadId = String(body.threadId || '');
+      const memberId = String(body.memberId || '');
+      if (!threadId || !memberId) {
+        return NextResponse.json({ error: 'threadId and memberId are required' }, { status: 400 });
+      }
+      const isMember = db
+        .prepare(
+          `SELECT 1 FROM chat_participants cp
+           JOIN chat_threads ct ON ct.id = cp.thread_id
+           WHERE cp.thread_id = ? AND cp.user_id = ? AND ct.is_group = 1`
+        )
+        .get(threadId, user.id);
+      if (!isMember) {
+        return NextResponse.json({ error: 'Not a member of this group chat' }, { status: 403 });
+      }
+      const targetExists = db.prepare('SELECT id FROM users WHERE id = ?').get(memberId);
+      if (!targetExists) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
+      db.prepare('INSERT OR IGNORE INTO chat_participants (thread_id, user_id) VALUES (?, ?)').run(
+        threadId,
+        memberId
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
+    if (action === 'leave_group') {
+      const threadId = String(body.threadId || '');
+      if (!threadId) {
+        return NextResponse.json({ error: 'threadId is required' }, { status: 400 });
+      }
+      db.prepare(
+        `DELETE FROM chat_participants
+         WHERE thread_id = ? AND user_id = ?
+           AND EXISTS (SELECT 1 FROM chat_threads WHERE id = ? AND is_group = 1)`
+      ).run(threadId, user.id, threadId);
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     return NextResponse.json({ error: 'Unknown chat action' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Chat action failed';

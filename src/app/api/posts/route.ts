@@ -223,6 +223,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
+    if (action === 'toggle_pin_post') {
+      const postId = String(body.postId || '');
+      const postRow = db
+        .prepare('SELECT id, author_id, is_pinned FROM posts WHERE id = ?')
+        .get(postId) as { id: string; author_id: string; is_pinned: number } | undefined;
+      if (!postRow) {
+        return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
+      }
+      const isSharedOwner = db
+        .prepare(
+          `SELECT 1 FROM post_zones pz
+           JOIN zones z ON z.id = pz.zone_id
+           WHERE pz.post_id = ? AND z.is_shared = 1 AND z.owner_id = ?`
+        )
+        .get(postId, user.id);
+      if (postRow.author_id !== user.id && !isSharedOwner) {
+        return NextResponse.json({ error: 'Not authorized to pin this post.' }, { status: 403 });
+      }
+      db.prepare('UPDATE posts SET is_pinned = ? WHERE id = ?').run(
+        postRow.is_pinned ? 0 : 1,
+        postId
+      );
+      return NextResponse.json(getFullStateForUser(user.id));
+    }
+
     if (action === 'mark_caught_up') {
       db.prepare('UPDATE users SET last_seen_post_at = ? WHERE id = ?').run(now, user.id);
       return NextResponse.json(getFullStateForUser(user.id));

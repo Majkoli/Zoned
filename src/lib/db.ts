@@ -246,6 +246,14 @@ function initSchema(db: DatabaseSync) {
   if (!postCols.some((c) => c.name === 'is_all_zones')) {
     db.exec('ALTER TABLE posts ADD COLUMN is_all_zones INTEGER NOT NULL DEFAULT 0;');
   }
+  if (!postCols.some((c) => c.name === 'is_pinned')) {
+    db.exec('ALTER TABLE posts ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  const chatPartCols = db.prepare('PRAGMA table_info(chat_participants)').all() as Array<{ name: string }>;
+  if (!chatPartCols.some((c) => c.name === 'last_read_at')) {
+    db.exec('ALTER TABLE chat_participants ADD COLUMN last_read_at INTEGER NOT NULL DEFAULT 0;');
+  }
 
   if (!zoneCols.some((c) => c.name === 'is_shared')) {
     db.exec('ALTER TABLE zones ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0;');

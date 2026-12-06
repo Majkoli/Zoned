@@ -248,6 +248,7 @@ export function getFullStateForUser(userId: string) {
          p.video_url,
          p.expires_at,
          p.is_all_zones,
+         p.is_pinned,
          p.created_at,
          u.username as author_username,
          u.display_name as author_display_name,
@@ -286,7 +287,7 @@ export function getFullStateForUser(userId: string) {
                WHERE pz.post_id = p.id AND z.is_shared = 1 AND zm.member_user_id = ?
              )
            )
-         ORDER BY p.created_at DESC`
+         ORDER BY p.is_pinned DESC, p.created_at DESC`
     )
     .all(nowTs, userId, userId, userId, userId, userId, userId) as Array<{
     id: string;
@@ -296,6 +297,7 @@ export function getFullStateForUser(userId: string) {
     video_url: string | null;
     expires_at: number | null;
     is_all_zones: number;
+    is_pinned: number;
     created_at: number;
     author_username: string;
     author_display_name: string;
@@ -402,6 +404,7 @@ export function getFullStateForUser(userId: string) {
 
     return {
       ...post,
+      is_pinned: Boolean(post.is_pinned),
       isOwnPost,
       authorTargetZones,
       viewerZoneIds: viewerZonesForAuthor,
@@ -414,7 +417,7 @@ export function getFullStateForUser(userId: string) {
   // Load Chat Threads for currentUser
   const threadRows = db
     .prepare(
-      `SELECT ct.id, ct.name, ct.is_group, ct.avatar_color, ct.created_at
+      `SELECT ct.id, ct.name, ct.is_group, ct.avatar_color, ct.created_at, cp.last_read_at
        FROM chat_threads ct
        JOIN chat_participants cp ON cp.thread_id = ct.id
        WHERE cp.user_id = ?
@@ -426,6 +429,7 @@ export function getFullStateForUser(userId: string) {
     is_group: number;
     avatar_color: string;
     created_at: number;
+    last_read_at: number;
   }>;
 
   const chatThreads = threadRows.map((thread) => {
@@ -496,6 +500,7 @@ export function getFullStateForUser(userId: string) {
       handle: otherPerson ? `@${otherPerson.username}` : `${participants.length} members`,
       isGroup: thread.is_group === 1,
       avatarColor: otherPerson ? otherPerson.avatar_color : thread.avatar_color,
+      lastReadAt: thread.last_read_at || 0,
       participants,
       messages,
     };
