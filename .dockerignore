@@ -1,0 +1,11 @@
+node_modules
+.next
+.data
+.git
+.gstack
+ios
+android
+mobile-shell
+*.sqlite
+*.db
+.env*.local

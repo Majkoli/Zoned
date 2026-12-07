@@ -3,8 +3,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const DB_PATH = path.join(DATA_DIR, 'zoned.sqlite');
+const DEFAULT_DB_PATH = path.join(process.cwd(), '.data', 'zoned.sqlite');
+const DB_PATH = process.env.DATABASE_PATH?.trim() || DEFAULT_DB_PATH;
+const DATA_DIR = path.dirname(DB_PATH);
 
 const globalForDb = globalThis as unknown as {
   __zonedDb?: DatabaseSync;

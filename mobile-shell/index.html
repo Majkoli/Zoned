@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Zoned</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(1.5rem + env(safe-area-inset-top, 0px)) 1.5rem
+          calc(1.5rem + env(safe-area-inset-bottom, 0px));
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+        background: #ffffff;
+        color: #09090b;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #09090b;
+          color: #fafafa;
+        }
+        .card {
+          border-color: #27272a;
+          background: #18181b;
+        }
+        p {
+          color: #a1a1aa;
+        }
+      }
+      .card {
+        max-width: 360px;
+        width: 100%;
+        padding: 1.75rem 1.5rem;
+        border-radius: 18px;
+        border: 1px solid #e4e4e7;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 700;
+        margin-bottom: 0.5rem;
+      }
+      p {
+        font-size: 0.92rem;
+        line-height: 1.5;
+        color: #52525b;
+        margin-bottom: 1.25rem;
+      }
+      button {
+        width: 100%;
+        padding: 0.78rem 1rem;
+        border-radius: 9999px;
+        border: none;
+        background: #09090b;
+        color: #ffffff;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      @media (prefers-color-scheme: dark) {
+        button {
+          background: #fafafa;
+          color: #09090b;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Zoned can’t reach the server</h1>
+      <p>
+        Check your internet connection or make sure your Zoned backend URL is
+        configured in <code>CAPACITOR_SERVER_URL</code>, then try again.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try Again</button>
+    </main>
+  </body>
+</html>

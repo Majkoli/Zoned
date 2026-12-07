@@ -5,6 +5,19 @@ import { SESSION_COOKIE, getCurrentUser, getFullStateForUser } from '@/lib/zoned
 
 const AVATAR_PALETTE = ['#D95D39', '#2A7B5C', '#2E6F95', '#D48C46', '#7A5C61', '#3D8B6E'];
 
+function getSessionCookieOptions(request: NextRequest) {
+  const isHttps =
+    request.nextUrl.protocol === 'https:' ||
+    request.headers.get('x-forwarded-proto') === 'https';
+  return {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: isHttps,
+    maxAge: 60 * 60 * 24 * 30, // 30 days so iOS WKWebView / PWA keeps session
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -157,12 +170,12 @@ export async function POST(request: NextRequest) {
       if (!user) {
         return NextResponse.json({ error: 'Account not found' }, { status: 404 });
       }
-      cookieStore.set(SESSION_COOKIE, user.id, { path: '/', httpOnly: true, sameSite: 'lax' });
+      cookieStore.set(SESSION_COOKIE, user.id, getSessionCookieOptions(request));
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
     if (action === 'logout') {
-      cookieStore.set(SESSION_COOKIE, 'logged_out', { path: '/', httpOnly: true, sameSite: 'lax' });
+      cookieStore.set(SESSION_COOKIE, 'logged_out', getSessionCookieOptions(request));
       const allAccounts = db
         .prepare(
           'SELECT id, username, display_name, bio, avatar_color FROM users ORDER BY created_at ASC'
@@ -190,7 +203,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid password (hint: demo accounts use zoned123).' }, { status: 401 });
       }
 
-      cookieStore.set(SESSION_COOKIE, user.id, { path: '/', httpOnly: true, sameSite: 'lax' });
+      cookieStore.set(SESSION_COOKIE, user.id, getSessionCookieOptions(request));
       return NextResponse.json(getFullStateForUser(user.id));
     }
 
@@ -248,7 +261,7 @@ export async function POST(request: NextRequest) {
 
       createDefaultZonesForUser(db, userId, now);
 
-      cookieStore.set(SESSION_COOKIE, userId, { path: '/', httpOnly: true, sameSite: 'lax' });
+      cookieStore.set(SESSION_COOKIE, userId, getSessionCookieOptions(request));
       return NextResponse.json(getFullStateForUser(userId));
     }
 
